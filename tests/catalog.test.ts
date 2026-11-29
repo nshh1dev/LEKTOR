@@ -263,6 +263,12 @@ test("stockAdmitido solo deja sumar más de un ejemplar en Sellado", () => {
   }
 })
 
+test("editar una publicación no permite combinar una condición no sellada con stock múltiple", () => {
+  assert.equal(publicationUpdateSchema.safeParse({ condicion: "Como nuevo", stock: 2 }).success, false)
+  assert.equal(publicationUpdateSchema.safeParse({ condicion: "Como nuevo", stock: 1 }).success, true)
+  assert.equal(publicationUpdateSchema.safeParse({ condicion: "Sellado", stock: 12 }).success, true)
+})
+
 test("searchQuerySchema aplica valores por defecto y topes", () => {
   const base = searchQuerySchema.parse({})
   assert.equal(base.orden, "recientes")

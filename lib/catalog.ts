@@ -166,6 +166,12 @@ const precioEsquema = z.preprocess(
     .max(PRECIO_MAXIMO, "El precio es demasiado alto"),
 )
 
+export const MENSAJE_STOCK_UN_EJEMULAR = "Solo se puede añadir más de un ejemplar cuando la condición física es Sellado."
+
+export function stockAdmitido(condicion: Condicion, stock: number): boolean {
+  return condicion === "Sellado" || stock <= 1
+}
+
 export const publicationInputSchema = z.object({
   titulo: z.string().trim().min(1, "El título es obligatorio").max(255),
   autor: z.string().trim().min(1, "El autor es obligatorio").max(200),
@@ -180,7 +186,7 @@ export const publicationInputSchema = z.object({
   fotos: z.array(z.string().trim().refine(esUrlValida, "Las fotos deben ser URLs o rutas válidas")).max(6).default([]),
 })
 
-export const publicationUpdateSchema = publicationInputSchema
+const publicationUpdateBaseSchema = publicationInputSchema
   .omit({ isbn: true, stock: true })
   .partial()
   .extend({
@@ -189,10 +195,24 @@ export const publicationUpdateSchema = publicationInputSchema
     estado: z.enum(["activa", "pausada"]).optional(),
   })
 
+export const publicationUpdateSchema = publicationUpdateBaseSchema.superRefine((valores, ctx) => {
+  if (
+    valores.condicion !== undefined &&
+    valores.stock !== undefined &&
+    !stockAdmitido(valores.condicion, valores.stock)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: MENSAJE_STOCK_UN_EJEMULAR,
+      path: ["stock"],
+    })
+  }
+})
+
 export const stockEdicionSchema = z.string()
   .trim()
   .min(1, "Ingresa la cantidad de ejemplares disponibles.")
-  .pipe(publicationUpdateSchema.shape.stock.unwrap())
+  .pipe(publicationUpdateBaseSchema.shape.stock.unwrap())
 
 export function cuerpoDeStock(stock: number): z.infer<typeof publicationUpdateSchema> {
   return { stock }
@@ -701,12 +721,6 @@ export function listaFotosAUrls(valor: string): string[] {
     .map((item) => item.trim())
     .filter(Boolean)
     .slice(0, 6)
-}
-
-export const MENSAJE_STOCK_UN_EJEMULAR = "Solo se puede añadir más de un ejemplar cuando la condición física es Sellado."
-
-export function stockAdmitido(condicion: Condicion, stock: number): boolean {
-  return condicion === "Sellado" || stock <= 1
 }
 
 export const publicarFormSchema = z.object({
