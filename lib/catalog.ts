@@ -678,7 +678,7 @@ export function envioSegunMetodo(metodo: MetodoEntrega): number {
  * venta y el vendedor recibe la diferencia. En el comprobante aparece como un
  * reparto del total ya pagado, no como un recargo para el comprador.
  */
-export const COMISION_PLATAFORMA = 0.1
+export const COMISION_PLATAFORMA = 0.08
 
 /** El CLP no usa decimales, así que la comisión se redondea al peso entero. */
 export function comisionPlataforma(subtotal: number): number {
