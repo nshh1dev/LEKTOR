@@ -122,12 +122,12 @@ export function PagoView({
         showCloseButton={!procesando}
         className="max-w-md gap-0 overflow-hidden p-0 sm:max-w-md"
       >
-        <div className="filete-vertical flex items-center justify-between gap-3 border-b border-border/70 bg-foreground px-6 py-4 text-background">
+        <div className="filete-vertical flex items-center justify-between gap-3 border-b border-border/70 bg-card px-6 py-4 text-card-foreground">
           <div className="flex items-center gap-2">
             <Sello tono="ok" tamano="sm" className="text-oro" />
-            <span className="font-serif text-lg tracking-tight">LEKTOR Pay</span>
+            <span className="font-serif text-lg font-semibold tracking-tight text-foreground">LEKTOR Pay</span>
           </div>
-          <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-widest text-background/70">
+          <span className="flex items-center gap-1.5 rounded-full border border-aviso-ok/25 bg-aviso-ok-tenue px-2.5 py-1 font-mono text-[0.6875rem] font-medium uppercase tracking-wider text-aviso-ok">
             <Lock className="size-3.5" /> Conexión segura
           </span>
         </div>
