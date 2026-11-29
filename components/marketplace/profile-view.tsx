@@ -13,13 +13,13 @@ import { Label } from "@/components/ui/label"
 import { avisar } from "@/components/notificacion/avisar"
 import { ConfirmarAccion } from "@/components/notificacion/confirmar-accion"
 import { mensajeDeFallo } from "@/lib/avisos"
-import { cuerpoDeStock, esStaff, stockEdicionSchema, type ConversacionUI, type EstadoOrden, type NotificacionUI, type OrdenUI, type Paginacion, type PerfilUI, type PublicacionListItem, type ReviewUI, type SesionUsuario } from "@/lib/catalog"
+import { cuerpoDeStock, esStaff, stockEdicionSchema, type ConversacionUI, type EstadoOrden, type NotificacionUI, type OrdenUI, type Paginacion, type PerfilUI, type PublicacionListItem, type ReputacionUI, type ReviewUI, type SesionUsuario } from "@/lib/catalog"
 import { ESTADO_ORDEN_LABEL, ESTADO_PUBLICACION_LABEL, formatCLP, formatDate, formatDateTime } from "@/lib/format"
 import { normalizarFila } from "@/components/marketplace/shared"
 import { api } from "@/components/marketplace/api"
 import { Portada } from "@/components/marketplace/hero"
 import { TarjetaOrden } from "@/components/marketplace/order-card"
-import { Estrellas } from "@/components/marketplace/valoraciones"
+import { BarrasEstrellas, Estrellas, ResumenEstrellas } from "@/components/marketplace/valoraciones"
 import { DialogoContacto } from "@/components/marketplace/dialogo-contacto"
 import { DialogoEditarPerfil } from "@/components/marketplace/dialogo-editar-perfil"
 
@@ -52,9 +52,14 @@ export function PerfilView({
     compras: { pagina: 1, porPagina: 10, total: 0, paginas: 1 },
   })
   const [notificaciones, setNotificaciones] = useState<NotificacionUI[]>([])
-  const [reseñas, setReseñas] = useState<{ escritas: ReviewUI[]; recibidas: ReviewUI[] }>({
+  const [reseñas, setReseñas] = useState<{
+    escritas: ReviewUI[]
+    recibidas: ReviewUI[]
+    reputacion: ReputacionUI | null
+  }>({
     escritas: [],
     recibidas: [],
+    reputacion: null,
   })
   const [conversaciones, setConversaciones] = useState<ConversacionUI[]>([])
   const [conversacionAbierta, setConversacionAbierta] = useState<ConversacionUI | null>(null)
@@ -74,7 +79,7 @@ export function PerfilView({
         api<{ orders: OrdenUI[]; paginacion: Paginacion }>("/api/orders?rol=vendedor"),
         api<{ orders: OrdenUI[]; paginacion: Paginacion }>("/api/orders?rol=comprador"),
         api<{ notifications: NotificacionUI[] }>("/api/notifications"),
-        api<{ escritas: ReviewUI[]; recibidas: ReviewUI[] }>("/api/profile/reviews"),
+        api<{ escritas: ReviewUI[]; recibidas: ReviewUI[]; reputacion: ReputacionUI }>("/api/profile/reviews"),
         api<{ conversaciones: ConversacionUI[] }>("/api/conversaciones"),
       ])
       setPerfil(datos.perfil)
@@ -288,6 +293,16 @@ export function PerfilView({
             <p className="mt-3 text-xs text-muted-foreground">
               Miembro desde {perfil ? formatDate(perfil.fechaCreacion) : ""}
             </p>
+            {reseñas.reputacion && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="rotulo text-[9px] text-muted-foreground">Tu valoración</span>
+                {reseñas.reputacion.total > 0 ? (
+                  <ResumenEstrellas reputacion={reseñas.reputacion} />
+                ) : (
+                  <span className="text-sm text-muted-foreground">Todavía sin valoraciones</span>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 md:max-w-52 md:justify-end">
             {esStaff(usuario.rol) && (
@@ -467,6 +482,23 @@ export function PerfilView({
 
       {pestana === "resenas" && (
         <div className="flex flex-col gap-8">
+          {reseñas.reputacion && reseñas.reputacion.total > 0 && (
+            <section className="flex flex-col gap-4 rounded-2xl border border-oro/25 bg-oro/[0.04] p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2">
+                <p className="rotulo text-oro">Tu valoración</p>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="font-serif text-4xl font-semibold tabular-nums text-oro">
+                    {reseñas.reputacion.promedio?.toFixed(1)}
+                  </span>
+                  <ResumenEstrellas reputacion={reseñas.reputacion} />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Promedio de las valoraciones visibles. Las ocultas por moderación no cuentan.
+                </p>
+              </div>
+              <BarrasEstrellas reputacion={reseñas.reputacion} />
+            </section>
+          )}
           {reseñas.escritas.length === 0 && reseñas.recibidas.length === 0 ? (
             <Card className="rounded-none border-0 bg-transparent py-12 text-center shadow-none">
               <CardTitle>Todavía sin reseñas</CardTitle>
