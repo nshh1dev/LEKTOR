@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, MultiFormatReader, RGBLuminanceSource } from "@zxing/library"
-import { errorDeCamara, isbnDeCodigo } from "@/lib/escaner"
+import { errorDeCamara, isbnDeCodigo, isbnDeImageData } from "@/lib/escaner"
 import { argumentosDeDesarrollo } from "@/lib/desarrollo"
 
 test("el escáner acepta ISBN-13 con prefijo de libro y dígito de control correcto", () => {
@@ -38,6 +38,31 @@ test("ZXing reconoce un código de barras EAN-13 de libro sin BarcodeDetector", 
   const resultado = lector.decode(imagen)
   assert.equal(resultado.getBarcodeFormat(), BarcodeFormat.EAN_13)
   assert.equal(isbnDeCodigo(resultado.getText()), "9780306406157")
+})
+
+test("isbnDeImageData decodifica una foto local sin cámara ni servidor", () => {
+  const barras = [
+    "00000000000", "101",
+    "0111011", "0001001", "0100111", "0111101", "0100111", "0101111",
+    "01010",
+    "1011100", "1110010", "1010000", "1100110", "1001110", "1000100",
+    "101", "00000000000",
+  ].join("")
+  const ancho = barras.length * 3
+  const alto = 120
+  const data = new Uint8ClampedArray(ancho * alto * 4)
+  for (let y = 0; y < alto; y += 1) {
+    for (let x = 0; x < ancho; x += 1) {
+      const oscuro = barras[Math.floor(x / 3)] === "1" ? 0 : 255
+      const i = (y * ancho + x) * 4
+      data[i] = oscuro
+      data[i + 1] = oscuro
+      data[i + 2] = oscuro
+      data[i + 3] = 255
+    }
+  }
+  assert.equal(isbnDeImageData({ data, width: ancho, height: alto }), "9780306406157")
+  assert.equal(isbnDeImageData({ data: new Uint8ClampedArray(40 * 40 * 4).fill(255), width: 40, height: 40 }), null)
 })
 
 test("los errores de cámara distinguen permisos, dispositivo y cámara ocupada", () => {

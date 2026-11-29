@@ -1,11 +1,11 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Camera } from "lucide-react"
+import { Camera, ImageUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Aviso } from "@/components/notificacion/avisos"
-import { errorDeCamara, isbnDeCodigo } from "@/lib/escaner"
+import { errorDeCamara, isbnDeCodigo, isbnDeImageData } from "@/lib/escaner"
 
 export function EscanerIsbn({
   onDetectado,
@@ -17,10 +17,12 @@ export function EscanerIsbn({
   detenido?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const fotoRef = useRef<HTMLInputElement>(null)
   const detectarRef = useRef(onDetectado)
   const [activo, setActivo] = useState(false)
   const [disponibilidad, setDisponibilidad] = useState<"https" | "sin-camara" | "lista" | null>(null)
   const [iniciando, setIniciando] = useState(false)
+  const [leyendoFoto, setLeyendoFoto] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -125,16 +127,78 @@ export function EscanerIsbn({
     }
   }, [activo, detenido])
 
+  const leerFoto = async (archivo: File | null) => {
+    if (!archivo) return
+    setError(null)
+    setLeyendoFoto(true)
+    try {
+      const url = URL.createObjectURL(archivo)
+      try {
+        const imagen = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const img = new Image()
+          img.onload = () => resolve(img)
+          img.onerror = () => reject(new Error("imagen-no-legible"))
+          img.src = url
+        })
+        const canvas = document.createElement("canvas")
+        canvas.width = imagen.naturalWidth || imagen.width
+        canvas.height = imagen.naturalHeight || imagen.height
+        const contexto = canvas.getContext("2d")
+        if (!contexto) throw new Error("canvas-no-disponible")
+        contexto.drawImage(imagen, 0, 0)
+        const datos = contexto.getImageData(0, 0, canvas.width, canvas.height)
+        const isbn = isbnDeImageData(datos)
+        if (!isbn) {
+          setError("No encontramos un código ISBN en la foto. Prueba con buena luz, más cerca y sin reflejos.")
+          return
+        }
+        detectarRef.current(isbn)
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    } catch {
+      setError("No pudimos leer la foto. Prueba con otra imagen o escribe el ISBN a mano.")
+    } finally {
+      setLeyendoFoto(false)
+      if (fotoRef.current) fotoRef.current.value = ""
+    }
+  }
+
+  const entradaFoto = (
+    <>
+      <input
+        ref={fotoRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => void leerFoto(e.target.files?.[0] ?? null)}
+      />
+      <Button
+        type="button"
+        variant="secondary"
+        className="w-full rounded-xl"
+        disabled={leyendoFoto || detenido}
+        onClick={() => fotoRef.current?.click()}
+      >
+        <ImageUp data-icon="inline-start" /> {leyendoFoto ? "Leyendo foto…" : "Subir foto del código"}
+      </Button>
+    </>
+  )
+
   if (disponibilidad === "https" || disponibilidad === "sin-camara") {
     return (
       <Card className="rounded-2xl border-dashed bg-muted/40 shadow-none">
-        <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
+        <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
           <Camera className="size-6 text-muted-foreground" />
           <Aviso tono="revisar" vivo={false} titulo={disponibilidad === "https" ? "La cámara necesita una conexión segura" : "La cámara no está disponible"}>
             {disponibilidad === "https"
-              ? "Abre LEKTOR por HTTPS con un certificado confiable para este dispositivo. Por HTTP puedes escribir el ISBN a mano."
-              : "Abre esta página en Safari o Chrome y permite el uso de la cámara. También puedes escribir el ISBN a mano."}
+              ? "La cámara en vivo necesita HTTPS. Puedes subir una foto del código de barras y la leeremos localmente en tu dispositivo."
+              : "No pudimos acceder a la cámara. Puedes subir una foto del código de barras o escribir el ISBN a mano."}
           </Aviso>
+          {error && <Aviso titulo="No se pudo leer la foto">{error}</Aviso>}
+          {entradaFoto}
+          <p className="text-xs text-muted-foreground">La foto se procesa en tu dispositivo; no se sube al servidor.</p>
         </CardContent>
       </Card>
     )
@@ -156,7 +220,7 @@ export function EscanerIsbn({
         <p role="status" className="text-xs text-muted-foreground">
           {activo ? iniciando ? "Iniciando cámara…" : "Apunta al código de barras ISBN (978 o 979), no a un QR. Busca buena luz y mantén el libro quieto." : "La cámara se usa solo para leer el ISBN; no se guardan ni se envían imágenes."}
         </p>
-        {error && <Aviso titulo="No se pudo abrir la cámara">{error}</Aviso>}
+        {error && <Aviso titulo="No se pudo leer el código">{error}</Aviso>}
         <Button
           type="button"
           variant={activo ? "secondary" : "default"}
@@ -166,6 +230,7 @@ export function EscanerIsbn({
         >
           <Camera data-icon="inline-start" /> {activo ? "Detener escáner" : titulo}
         </Button>
+        {entradaFoto}
       </CardContent>
     </Card>
   )

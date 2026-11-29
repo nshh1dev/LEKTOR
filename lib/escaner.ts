@@ -1,9 +1,39 @@
+import { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, MultiFormatReader, NotFoundException, RGBLuminanceSource } from "@zxing/library"
 import { isValidIsbn, normalizeIsbn } from "@/lib/isbn"
 
 export function isbnDeCodigo(raw: string): string | null {
   if (!/^[\d\s-]+$/.test(raw)) return null
   const isbn = normalizeIsbn(raw)
   return /^97[89]\d{10}$/.test(isbn) && isValidIsbn(isbn) ? isbn : null
+}
+
+/**
+ * Decodifica un ISBN desde píxeles de imagen ya leídos en el navegador. No usa
+ * cámara ni sube la imagen: todo ocurre en el dispositivo.
+ */
+export function isbnDeImageData(imagen: { data: Uint8ClampedArray; width: number; height: number }): string | null {
+  const lector = new MultiFormatReader()
+  lector.setHints(new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13]]]))
+  try {
+    const luminancias = aLuminancia(imagen.data, imagen.width, imagen.height)
+    const bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luminancias, imagen.width, imagen.height)))
+    const resultado = lector.decode(bitmap)
+    return isbnDeCodigo(resultado.getText())
+  } catch (error) {
+    if (error instanceof NotFoundException) return null
+    // Un código leído pero con checksum/formato raro no es un ISBN utilizable.
+    return null
+  }
+}
+
+function aLuminancia(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  // Canvas entrega RGBA (4 bytes por píxel); RGBLuminanceSource espera un valor por píxel.
+  if (data.length === width * height) return data
+  const luminancias = new Uint8ClampedArray(width * height)
+  for (let i = 0, p = 0; i < luminancias.length; i += 1, p += 4) {
+    luminancias[i] = (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114 + 500) / 1000
+  }
+  return luminancias
 }
 
 export function errorDeCamara(error: unknown): string {
