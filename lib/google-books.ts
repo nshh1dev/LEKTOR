@@ -10,8 +10,9 @@ export type FichaLibro = {
   portadaUrl: string | null
 }
 
-export function urlGoogleBooks(isbn13: string): string {
-  const params = new URLSearchParams({ q: `isbn:${isbn13}`, langRestrict: "en", maxResults: "1" })
+export function urlGoogleBooks(isbn13: string, idioma?: "es"): string {
+  const params = new URLSearchParams({ q: `isbn:${isbn13}`, maxResults: "1" })
+  if (idioma) params.set("langRestrict", idioma)
   return `${GOOGLE_BOOKS_URL}?${params.toString()}`
 }
 
@@ -21,9 +22,9 @@ function anioDe(fecha: string | undefined): number | null {
   return Number.isFinite(anio) && anio >= 1400 && anio <= new Date().getFullYear() + 1 ? anio : null
 }
 
-export async function consultarGoogleBooks(isbn13: string): Promise<FichaLibro | null> {
+export async function consultarGoogleBooks(isbn13: string, idioma?: "es"): Promise<FichaLibro | null> {
   try {
-    const response = await fetch(urlGoogleBooks(isbn13), {
+    const response = await fetch(urlGoogleBooks(isbn13, idioma), {
       headers: { Accept: "application/json", "User-Agent": "LEKTOR/1.0 (marketplace de libros)" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
@@ -36,6 +37,7 @@ export async function consultarGoogleBooks(isbn13: string): Promise<FichaLibro |
           title?: string
           authors?: string[]
           publisher?: string
+          language?: string
           publishedDate?: string
           pageCount?: number
           imageLinks?: { thumbnail?: string }
@@ -44,6 +46,7 @@ export async function consultarGoogleBooks(isbn13: string): Promise<FichaLibro |
     }
     const info = payload.items?.[0]?.volumeInfo
     if (!info || !info.title) return null
+    if (idioma && info.language !== idioma) return null
 
     const portada = info.imageLinks?.thumbnail?.replace(/^http:/, "https:") ?? null
 

@@ -43,6 +43,10 @@ export function toIsbn13(raw: string): string | null {
   return `${core}${check}`
 }
 
+export function esIsbnDeMercadoHispanohablante(isbn13: string): boolean {
+  return isbn13.startsWith("97884") || isbn13.startsWith("978956")
+}
+
 /**
  * Agrupa el ISBN con guiones. Sirve tanto para mostrar uno completo como para
  * formatear mientras se escribe: los cortes de un ISBN-13 son 3-1-4-4-1 y los de
