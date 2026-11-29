@@ -39,7 +39,7 @@ export function seleccionarFichaIsbn<T extends FichaSeleccionable>(
   let mejor: { fuente: FuenteFichaIsbn; ficha: T; puntaje: number } | null = null
   for (const fuente of ["openlibrary", "google-books", "openbd"] as const) {
     const ficha = fichas[fuente]
-    if (!ficha || (soloEspanol && !estaEnEspanol(ficha))) continue
+    if (!ficha || (soloEspanol && ficha.idioma && !estaEnEspanol(ficha))) continue
     const score = puntaje(ficha, soloEspanol)
     if (!mejor || score > mejor.puntaje) mejor = { fuente, ficha, puntaje: score }
   }

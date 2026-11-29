@@ -51,10 +51,28 @@ test("para ISBN hispanohablantes prima idioma español y después completitud", 
   )
 })
 
-test("no presenta fichas de idioma no confirmado como españolas", () => {
+test("usa una ficha de ISBN exacto si el proveedor no informa el idioma", () => {
   assert.deepEqual(
     seleccionarFichaIsbn(
-      { openlibrary: null, "google-books": null, openbd: ficha({ idioma: null }) },
+      {
+        openlibrary: ficha({ idioma: null, editorial: "Editorial", paginas: 180 }),
+        "google-books": null,
+        openbd: null,
+      },
+      true,
+    ),
+    { fuente: "openlibrary", ficha: ficha({ idioma: null, editorial: "Editorial", paginas: 180 }) },
+  )
+})
+
+test("descarta explícitamente una ficha de otro idioma", () => {
+  assert.equal(
+    seleccionarFichaIsbn(
+      {
+        openlibrary: ficha({ idioma: "de" }),
+        "google-books": null,
+        openbd: ficha({ idioma: "en" }),
+      },
       true,
     ),
     null,
