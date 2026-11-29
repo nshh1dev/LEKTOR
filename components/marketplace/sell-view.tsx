@@ -169,7 +169,7 @@ export function PublicarView({
   })
 
   const consultarIsbn = useCallback(
-    async (valor: string) => {
+    async (valor: string, actualizar = false) => {
       const limpio = normalizeIsbn(valor)
       if (!limpio) return
       if (!isValidIsbn(limpio)) {
@@ -183,7 +183,9 @@ export function PublicarView({
       }
       setBuscando(true)
       try {
-        const data = await api<{ libro: LibroIsbn }>(`/api/isbn?isbn=${limpio}`)
+        const data = await api<{ libro: LibroIsbn }>(
+          `/api/isbn?isbn=${limpio}${actualizar ? "&actualizar=1" : ""}`,
+        )
         setLibro(data.libro)
         setPortadaOpenLibrary(data.libro.portadaUrl)
         setValue("isbn", limpio, { shouldValidate: true })
@@ -208,9 +210,8 @@ export function PublicarView({
           referencia: `ISBN ${limpio}`,
         })
       } catch (error) {
-        setLibro(null)
         avisar.revisar({
-          titulo: "Open Library no tiene ficha para este ISBN",
+          titulo: "No encontramos datos para este ISBN",
           descripcion: mensajeDeFallo(error, "Puedes escribir el título y el autor a mano."),
           referencia: `ISBN ${limpio}`,
           accion: { etiqueta: "Completar a mano", alPulsar: () => setModo("manual") },
@@ -313,6 +314,12 @@ export function PublicarView({
       {modo === "escaner" && (
         <div className="flex flex-col gap-3">
           <EscanerIsbn onDetectado={(valor) => void consultarIsbn(valor)} />
+          {buscando && (
+            <div role="status" aria-live="polite" className="flex items-center gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
+              <LoaderCircle className="size-4 shrink-0 animate-spin text-oro" aria-hidden="true" />
+              <span>ISBN leído. Buscando título, autor y editorial…</span>
+            </div>
+          )}
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <Label htmlFor="isbn">ISBN</Label>
@@ -347,6 +354,17 @@ export function PublicarView({
                     Se agregó la portada de Open Library como primera foto referencial.
                   </p>
                 )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-1 w-fit rounded-lg"
+                  disabled={buscando}
+                  onClick={() => void consultarIsbn(getValues("isbn"), true)}
+                >
+                  {buscando ? <LoaderCircle className="size-4 animate-spin" /> : <Search />}
+                  Buscar ficha actualizada
+                </Button>
               </CardContent>
             </Card>
           )}
@@ -447,8 +465,11 @@ export function PublicarView({
                 <MensajeError campo="stock" mensaje={errors.stock?.message} />
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="volumen">Volumen</Label>
-                <Input aria-invalid={errors.volumen ? true : undefined} aria-describedby={errors.volumen ? "volumen-error" : undefined} id="volumen" inputMode="numeric" placeholder="1" {...register("volumen")} />
+                <Label htmlFor="volumen">Volumen (opcional)</Label>
+                <Input aria-invalid={errors.volumen ? true : undefined} aria-describedby={errors.volumen ? "volumen-ayuda volumen-error" : "volumen-ayuda"} id="volumen" inputMode="numeric" placeholder="1" {...register("volumen")} />
+                <p id="volumen-ayuda" className="text-xs text-muted-foreground">
+                  Número del tomo o entrega de una serie. Déjalo vacío si no corresponde.
+                </p>
                 <MensajeError campo="volumen" mensaje={errors.volumen?.message} />
               </div>
             </div>

@@ -21,10 +21,15 @@ test("no marca el texto latino, ni siquiera con tildes o eñes", () => {
   assert.equal(contieneNoLatino(""), false)
 })
 
-test("la URL de Google Books busca por ISBN en inglés", () => {
-  const url = new URL(urlGoogleBooks("9784065127001"))
+test("la URL de Google Books puede priorizar el ISBN en español", () => {
+  const url = new URL(urlGoogleBooks("9784065127001", "es"))
   assert.equal(url.searchParams.get("q"), "isbn:9784065127001")
-  assert.equal(url.searchParams.get("langRestrict"), "en")
+  assert.equal(url.searchParams.get("langRestrict"), "es")
+})
+
+test("la URL de Google Books no restringe el idioma para otros ISBN", () => {
+  const url = new URL(urlGoogleBooks("9780306406157"))
+  assert.equal(url.searchParams.get("langRestrict"), null)
 })
 
 test("la URL de OpenBD pide el ISBN directamente", () => {
