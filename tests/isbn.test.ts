@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-import { formatIsbn, isValidIsbn, normalizeIsbn, toIsbn13 } from "@/lib/isbn"
+import { esIsbnDeMercadoHispanohablante, formatIsbn, isValidIsbn, normalizeIsbn, toIsbn13 } from "@/lib/isbn"
 
 test("normalizeIsbn quita guiones, espacios y sube la X", () => {
   assert.equal(normalizeIsbn("978-0-306-40615-7"), "9780306406157")
@@ -15,6 +15,17 @@ test("isValidIsbn acepta ISBN-10 e ISBN-13 válidos", () => {
   assert.equal(isValidIsbn("978-0-306-40615-7"), true)
   assert.equal(isValidIsbn("84-8008-447-2"), true)
   assert.equal(isValidIsbn("0-8044-2957-x"), true)
+})
+
+test("los ISBN reportados para Viktor Frankl y Don Quijote tienen dígito verificador válido", () => {
+  assert.equal(isValidIsbn("9788425432026"), true)
+  assert.equal(isValidIsbn("9789561230187"), true)
+})
+
+test("reconoce grupos editoriales de España y Chile para no mezclar idiomas", () => {
+  assert.equal(esIsbnDeMercadoHispanohablante("9788425432026"), true)
+  assert.equal(esIsbnDeMercadoHispanohablante("9789561230187"), true)
+  assert.equal(esIsbnDeMercadoHispanohablante("9780306406157"), false)
 })
 
 test("isValidIsbn rechaza dígitos de control incorrectos y longitudes inválidas", () => {

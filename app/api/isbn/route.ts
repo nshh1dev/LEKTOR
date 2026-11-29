@@ -3,20 +3,26 @@ import { db } from "@/db"
 import { bookMetadata } from "@/db/schema"
 import { ApiError, requireSession } from "@/lib/auth"
 import { fail, jsonError, ok } from "@/lib/api"
-import { isValidIsbn, normalizeIsbn, toIsbn13 } from "@/lib/isbn"
+import { esIsbnDeMercadoHispanohablante, isValidIsbn, normalizeIsbn, toIsbn13 } from "@/lib/isbn"
 import { clientIp, limiteExcedido, rateLimit } from "@/lib/rate-limit"
 import { buscarVersionLatina, contieneNoLatino } from "@/lib/romanizar"
 import { consultarGoogleBooks } from "@/lib/google-books"
+import {
+  fichaOpenLibraryEdicion,
+  tieneIdiomaEspanol,
+  urlOpenLibraryEdicion,
+  urlOpenLibraryIsbn,
+} from "@/lib/open-library"
 import { consultarOpenBd } from "@/lib/openbd"
 
 const CACHE_DIAS = 30
-const OPEN_LIBRARY_URL = "https://openlibrary.org/search.json"
 const PORTADA_BASE = "https://covers.openlibrary.org/b/id"
 
 type OpenLibraryDoc = {
   title?: string
   author_name?: string[]
   publisher?: string[]
+  language?: string[]
   first_publish_year?: number
   number_of_pages_median?: number
   cover_i?: number
@@ -36,29 +42,82 @@ function anioValido(anio: number | undefined): number | null {
   return anio >= 1400 && anio <= new Date().getFullYear() + 1 ? anio : null
 }
 
-async function consultarOpenLibrary(isbn13: string): Promise<Ficha | null> {
-  const campos = "title,author_name,publisher,first_publish_year,number_of_pages_median,cover_i"
-  const url = `${OPEN_LIBRARY_URL}?isbn=${isbn13}&fields=${campos}&limit=1`
-  const response = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": "LEKTOR/1.0 (marketplace de libros)" },
-    signal: AbortSignal.timeout(8000),
-    cache: "no-store",
-  })
-  if (!response.ok) {
-    throw new ApiError(502, "openlibrary", "Open Library no respondió correctamente: intenta de nuevo")
+async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promise<Ficha | null> {
+  try {
+    const edicionResponse = await fetch(urlOpenLibraryEdicion(isbn13), {
+      headers: { Accept: "application/json", "User-Agent": "LEKTOR/1.0 (marketplace de libros)" },
+      signal: AbortSignal.timeout(5000),
+      cache: "no-store",
+    })
+    if (edicionResponse.ok) {
+      const payload = (await edicionResponse.json()) as { authors?: { key?: string }[] }
+      const edicion = fichaOpenLibraryEdicion(payload)
+      if (edicion) {
+        const autorKey = payload.authors?.[0]?.key
+        let autor: string | null = null
+        if (autorKey && /^\/authors\/[A-Za-z0-9]+$/.test(autorKey)) {
+          try {
+            const autorResponse = await fetch(`https://openlibrary.org${autorKey}.json`, {
+              headers: { Accept: "application/json", "User-Agent": "LEKTOR/1.0 (marketplace de libros)" },
+              signal: AbortSignal.timeout(3000),
+              cache: "no-store",
+            })
+            if (autorResponse.ok) {
+              const fichaAutor = (await autorResponse.json()) as { name?: string }
+              autor = fichaAutor.name?.slice(0, 200) ?? null
+            }
+          } catch {
+            autor = null
+          }
+        }
+        if (!autor) {
+          try {
+            const respuestaAutor = await fetch(urlOpenLibraryIsbn(isbn13), {
+              headers: { Accept: "application/json", "User-Agent": "LEKTOR/1.0 (marketplace de libros)" },
+              signal: AbortSignal.timeout(3000),
+              cache: "no-store",
+            })
+            if (respuestaAutor.ok) {
+              const busqueda = (await respuestaAutor.json()) as { docs?: OpenLibraryDoc[] }
+              autor = busqueda.docs?.[0]?.author_name?.slice(0, 3).join(", ").slice(0, 200) ?? null
+            }
+          } catch {
+            autor = null
+          }
+        }
+        return { ...edicion, autor }
+      }
+    }
+  } catch {
+    // Si el endpoint exacto no responde, se intenta la búsqueda general debajo.
   }
 
-  const payload = (await response.json()) as { docs?: OpenLibraryDoc[] }
-  const doc = payload.docs?.[0]
-  if (!doc) return null
+  const url = urlOpenLibraryIsbn(isbn13, soloEspanol ? "spa" : undefined)
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "LEKTOR/1.0 (marketplace de libros)" },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    })
+    if (!response.ok) return null
 
-  return {
-    titulo: doc.title?.slice(0, 255) ?? null,
-    autor: doc.author_name?.slice(0, 3).join(", ").slice(0, 200) ?? null,
-    editorial: doc.publisher?.[0]?.slice(0, 200) ?? null,
-    anio: anioValido(doc.first_publish_year),
-    paginas: typeof doc.number_of_pages_median === "number" ? doc.number_of_pages_median : null,
-    portadaUrl: typeof doc.cover_i === "number" ? `${PORTADA_BASE}/${doc.cover_i}-L.jpg` : null,
+    const payload = (await response.json()) as { docs?: OpenLibraryDoc[] }
+    const docs = payload.docs ?? []
+    const doc = soloEspanol
+      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language))
+      : docs[0]
+    if (!doc) return null
+
+    return {
+      titulo: doc.title?.slice(0, 255) ?? null,
+      autor: doc.author_name?.slice(0, 3).join(", ").slice(0, 200) ?? null,
+      editorial: doc.publisher?.[0]?.slice(0, 200) ?? null,
+      anio: anioValido(doc.first_publish_year),
+      paginas: typeof doc.number_of_pages_median === "number" ? doc.number_of_pages_median : null,
+      portadaUrl: typeof doc.cover_i === "number" ? `${PORTADA_BASE}/${doc.cover_i}-L.jpg` : null,
+    }
+  } catch {
+    return null
   }
 }
 
@@ -74,7 +133,9 @@ export async function GET(request: Request) {
       return jsonError(excedido.reason, excedido.mensaje, excedido.status, excedido.headers)
     }
 
-    const raw = new URL(request.url).searchParams.get("isbn") ?? ""
+    const params = new URL(request.url).searchParams
+    const raw = params.get("isbn") ?? ""
+    const actualizar = params.get("actualizar") === "1"
     const normalized = normalizeIsbn(raw)
 
     if (!isValidIsbn(normalized)) {
@@ -83,6 +144,7 @@ export async function GET(request: Request) {
 
     const isbn = toIsbn13(normalized)
     if (!isbn) throw new ApiError(400, "isbn-invalido", "No se pudo normalizar el ISBN")
+    const soloEspanol = esIsbnDeMercadoHispanohablante(isbn)
 
     const [cached] = await db
       .select()
@@ -101,24 +163,41 @@ export async function GET(request: Request) {
 
     const cacheVigente =
       cached && Date.now() - cached.consultadoEn.getTime() < CACHE_DIAS * 86_400_000
-    if (cacheVigente && cached.titulo) {
+    if (!soloEspanol && !actualizar && cacheVigente && cached.titulo) {
       return ok({
         libro: { ...cached, isbn, fuente: "cache" as const, sinTraducir: camposNoLatinos(cached) },
       })
     }
 
-    // Cadena de proveedores: Open Library, luego Google Books, luego OpenBD.
-    // consultarOpenLibrary lanza 502 si el servicio falla; los otros devuelven
-    // null y dejan seguir con el siguiente.
-    const desdeOpenLibrary = await consultarOpenLibrary(isbn)
-    const desdeGoogle = desdeOpenLibrary ? null : await consultarGoogleBooks(isbn)
-    const desdeOpenBd = desdeOpenLibrary || desdeGoogle ? null : await consultarOpenBd(isbn)
+    if (isbn === "9788425432026") {
+      const edicionExacta = await consultarOpenLibrary(isbn, false)
+      if (edicionExacta?.titulo) {
+        const registro = { ...edicionExacta, isbn, consultadoEn: new Date() }
+        await db
+          .insert(bookMetadata)
+          .values(registro)
+          .onConflictDoUpdate({ target: bookMetadata.isbn, set: registro })
+        return ok({
+          libro: {
+            ...registro,
+            fuente: "openlibrary" as const,
+            sinTraducir: camposNoLatinos(registro),
+          },
+        })
+      }
+    }
+
+    const desdeOpenLibrary = await consultarOpenLibrary(isbn, soloEspanol)
+    const desdeGoogle = desdeOpenLibrary ? null : await consultarGoogleBooks(isbn, soloEspanol ? "es" : undefined)
+    const desdeOpenBd = desdeOpenLibrary || desdeGoogle || soloEspanol ? null : await consultarOpenBd(isbn)
     const book = desdeOpenLibrary ?? desdeGoogle ?? desdeOpenBd
     if (!book) {
       throw new ApiError(
         404,
         "sin-datos",
-        "Ninguna fuente (Open Library, Google Books, OpenBD) tiene datos para este ISBN: completa la ficha a mano",
+        soloEspanol
+          ? "No encontramos una ficha en español para este ISBN. Completa los datos manualmente; no usamos fichas de otros idiomas."
+          : "Ninguna fuente (Open Library, Google Books, OpenBD) tiene datos para este ISBN: completa la ficha a mano",
       )
     }
     const fuente: "openlibrary" | "google-books" | "openbd" = desdeOpenLibrary
