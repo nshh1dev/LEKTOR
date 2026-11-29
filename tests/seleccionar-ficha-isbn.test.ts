@@ -28,7 +28,6 @@ test("elige la ficha más completa entre fuentes aunque el proveedor no sea Open
         "google-books": ficha({ autor: "Autora", editorial: "Editorial", idioma: "es" }),
         openbd: ficha(),
       },
-      false,
     ),
     {
       fuente: "google-books",
@@ -45,9 +44,26 @@ test("para ISBN hispanohablantes prima idioma español y después completitud", 
         "google-books": ficha({ idioma: "es" }),
         openbd: ficha({ idioma: "es", paginas: 300 }),
       },
-      true,
     ),
     { fuente: "openbd", ficha: ficha({ idioma: "es", paginas: 300 }) },
+  )
+})
+
+test("prefiere una ficha española aunque otra ficha tenga más campos", () => {
+  assert.deepEqual(
+    seleccionarFichaIsbn({
+      openlibrary: ficha({ idioma: "es" }),
+      "google-books": ficha({
+        idioma: "en",
+        autor: "Author",
+        editorial: "Publisher",
+        anio: 2020,
+        paginas: 250,
+        portadaUrl: "https://example.com/cover.jpg",
+      }),
+      openbd: null,
+    }),
+    { fuente: "openlibrary", ficha: ficha({ idioma: "es" }) },
   )
 })
 
@@ -59,22 +75,20 @@ test("usa una ficha de ISBN exacto si el proveedor no informa el idioma", () => 
         "google-books": null,
         openbd: null,
       },
-      true,
     ),
     { fuente: "openlibrary", ficha: ficha({ idioma: null, editorial: "Editorial", paginas: 180 }) },
   )
 })
 
-test("descarta explícitamente una ficha de otro idioma", () => {
-  assert.equal(
+test("acepta fichas de cualquier idioma cuando no hay una en español", () => {
+  assert.deepEqual(
     seleccionarFichaIsbn(
       {
         openlibrary: ficha({ idioma: "de" }),
         "google-books": null,
-        openbd: ficha({ idioma: "en" }),
+        openbd: ficha({ idioma: "en", paginas: 180 }),
       },
-      true,
     ),
-    null,
+    { fuente: "openbd", ficha: ficha({ idioma: "en", paginas: 180 }) },
   )
 })

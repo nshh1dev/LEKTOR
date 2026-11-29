@@ -57,7 +57,7 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
         languages?: { key?: string }[]
       }
       const edicion = fichaOpenLibraryEdicion(payload)
-      if (edicion && (!soloEspanol || !edicion.idioma || edicion.idioma === "es")) {
+      if (edicion) {
         const autorKey = payload.authors?.[0]?.key
         let autor: string | null = null
         if (autorKey && /^\/authors\/[A-Za-z0-9]+$/.test(autorKey)) {
@@ -109,8 +109,7 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
     const payload = (await response.json()) as { docs?: OpenLibraryDoc[] }
     const docs = payload.docs ?? []
     const doc = soloEspanol
-      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language)) ??
-        docs.find((candidato) => !candidato.language?.length)
+      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language)) ?? docs[0]
       : docs[0]
     if (!doc) return null
 
@@ -178,7 +177,7 @@ export async function GET(request: Request) {
 
     const resultados = await Promise.allSettled([
       consultarOpenLibrary(isbn, soloEspanol),
-      consultarGoogleBooks(isbn, soloEspanol ? "es" : undefined),
+      consultarGoogleBooks(isbn),
       consultarOpenBd(isbn),
     ])
     const fichas = resultados.map((resultado) =>
@@ -190,15 +189,12 @@ export async function GET(request: Request) {
         "google-books": fichas[1],
         openbd: fichas[2],
       },
-      soloEspanol,
     )
     if (!seleccion) {
       throw new ApiError(
         404,
         "sin-datos",
-        soloEspanol
-          ? "No encontramos una ficha en español para este ISBN. Completa los datos manualmente; no usamos fichas de otros idiomas."
-          : "Ninguna fuente (Open Library, Google Books, OpenBD) tiene datos para este ISBN: completa la ficha a mano",
+        "No encontramos metadatos para este ISBN en las fuentes disponibles. Puedes completar la ficha manualmente.",
       )
     }
     const { fuente } = seleccion
