@@ -14,6 +14,7 @@ import {
   urlOpenLibraryIsbn,
 } from "@/lib/open-library"
 import { consultarOpenBd } from "@/lib/openbd"
+import { seleccionarFichaIsbn } from "@/lib/seleccionar-ficha-isbn"
 
 const CACHE_DIAS = 30
 const PORTADA_BASE = "https://covers.openlibrary.org/b/id"
@@ -169,29 +170,23 @@ export async function GET(request: Request) {
       })
     }
 
-    if (isbn === "9788425432026") {
-      const edicionExacta = await consultarOpenLibrary(isbn, false)
-      if (edicionExacta?.titulo) {
-        const registro = { ...edicionExacta, isbn, consultadoEn: new Date() }
-        await db
-          .insert(bookMetadata)
-          .values(registro)
-          .onConflictDoUpdate({ target: bookMetadata.isbn, set: registro })
-        return ok({
-          libro: {
-            ...registro,
-            fuente: "openlibrary" as const,
-            sinTraducir: camposNoLatinos(registro),
-          },
-        })
-      }
-    }
-
-    const desdeOpenLibrary = await consultarOpenLibrary(isbn, soloEspanol)
-    const desdeGoogle = desdeOpenLibrary ? null : await consultarGoogleBooks(isbn, soloEspanol ? "es" : undefined)
-    const desdeOpenBd = desdeOpenLibrary || desdeGoogle || soloEspanol ? null : await consultarOpenBd(isbn)
-    const book = desdeOpenLibrary ?? desdeGoogle ?? desdeOpenBd
-    if (!book) {
+    const resultados = await Promise.allSettled([
+      consultarOpenLibrary(isbn, soloEspanol),
+      consultarGoogleBooks(isbn, soloEspanol ? "es" : undefined),
+      consultarOpenBd(isbn),
+    ])
+    const fichas = resultados.map((resultado) =>
+      resultado.status === "fulfilled" ? resultado.value : null,
+    )
+    const seleccion = seleccionarFichaIsbn(
+      {
+        openlibrary: fichas[0],
+        "google-books": fichas[1],
+        openbd: fichas[2],
+      },
+      soloEspanol,
+    )
+    if (!seleccion) {
       throw new ApiError(
         404,
         "sin-datos",
@@ -200,11 +195,8 @@ export async function GET(request: Request) {
           : "Ninguna fuente (Open Library, Google Books, OpenBD) tiene datos para este ISBN: completa la ficha a mano",
       )
     }
-    const fuente: "openlibrary" | "google-books" | "openbd" = desdeOpenLibrary
-      ? "openlibrary"
-      : desdeGoogle
-        ? "google-books"
-        : "openbd"
+    const { fuente } = seleccion
+    const book = seleccion.ficha
 
     // Si algún campo viene en una escritura no latina (japonés, chino, coreano,
     // cirílico, árabe...), se intenta traer la versión en alfabeto latino.
