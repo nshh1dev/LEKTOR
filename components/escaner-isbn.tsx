@@ -7,6 +7,30 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Aviso } from "@/components/notificacion/avisos"
 import { errorDeCamara, isbnDeCodigo, isbnDeImageData } from "@/lib/escaner"
 
+async function imagenDeArchivo(archivo: File): Promise<{ fuente: CanvasImageSource; ancho: number; alto: number }> {
+  if ("createImageBitmap" in window) {
+    try {
+      const bitmap = await createImageBitmap(archivo, { imageOrientation: "from-image" })
+      return { fuente: bitmap, ancho: bitmap.width, alto: bitmap.height }
+    } catch {
+      // Algunos navegadores no aceptan imageOrientation; probamos el camino clásico.
+    }
+  }
+
+  const url = URL.createObjectURL(archivo)
+  const imagen = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error("imagen-no-legible"))
+    }
+    img.src = url
+  })
+  URL.revokeObjectURL(url)
+  return { fuente: imagen, ancho: imagen.naturalWidth || imagen.width, alto: imagen.naturalHeight || imagen.height }
+}
+
 export function EscanerIsbn({
   onDetectado,
   titulo = "Escanear ISBN",
@@ -132,20 +156,14 @@ export function EscanerIsbn({
     setError(null)
     setLeyendoFoto(true)
     try {
-      const url = URL.createObjectURL(archivo)
+      const { fuente, ancho, alto } = await imagenDeArchivo(archivo)
       try {
-        const imagen = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const img = new Image()
-          img.onload = () => resolve(img)
-          img.onerror = () => reject(new Error("imagen-no-legible"))
-          img.src = url
-        })
         const canvas = document.createElement("canvas")
-        canvas.width = imagen.naturalWidth || imagen.width
-        canvas.height = imagen.naturalHeight || imagen.height
+        canvas.width = ancho
+        canvas.height = alto
         const contexto = canvas.getContext("2d")
         if (!contexto) throw new Error("canvas-no-disponible")
-        contexto.drawImage(imagen, 0, 0)
+        contexto.drawImage(fuente, 0, 0)
         const datos = contexto.getImageData(0, 0, canvas.width, canvas.height)
         const isbn = isbnDeImageData(datos)
         if (!isbn) {
@@ -154,7 +172,7 @@ export function EscanerIsbn({
         }
         detectarRef.current(isbn)
       } finally {
-        URL.revokeObjectURL(url)
+        if ("close" in fuente) fuente.close()
       }
     } catch {
       setError("No pudimos leer la foto. Prueba con otra imagen o escribe el ISBN a mano.")

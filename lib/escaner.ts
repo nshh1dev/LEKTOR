@@ -1,4 +1,4 @@
-import { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, MultiFormatReader, NotFoundException, RGBLuminanceSource } from "@zxing/library"
+import { BarcodeFormat, BinaryBitmap, DecodeHintType, GlobalHistogramBinarizer, HybridBinarizer, MultiFormatReader, NotFoundException, RGBLuminanceSource } from "@zxing/library"
 import { isValidIsbn, normalizeIsbn } from "@/lib/isbn"
 
 export function isbnDeCodigo(raw: string): string | null {
@@ -13,17 +13,27 @@ export function isbnDeCodigo(raw: string): string | null {
  */
 export function isbnDeImageData(imagen: { data: Uint8ClampedArray; width: number; height: number }): string | null {
   const lector = new MultiFormatReader()
-  lector.setHints(new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13]]]))
-  try {
-    const luminancias = aLuminancia(imagen.data, imagen.width, imagen.height)
-    const bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luminancias, imagen.width, imagen.height)))
-    const resultado = lector.decode(bitmap)
-    return isbnDeCodigo(resultado.getText())
-  } catch (error) {
-    if (error instanceof NotFoundException) return null
-    // Un código leído pero con checksum/formato raro no es un ISBN utilizable.
-    return null
+  lector.setHints(
+    new Map<DecodeHintType, unknown>([
+      [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13]],
+      [DecodeHintType.TRY_HARDER, true],
+    ]),
+  )
+  const luminancias = aLuminancia(imagen.data, imagen.width, imagen.height)
+  const fuente = new RGBLuminanceSource(luminancias, imagen.width, imagen.height)
+
+  for (const binarizer of [new HybridBinarizer(fuente), new GlobalHistogramBinarizer(fuente)]) {
+    try {
+      const resultado = lector.decode(new BinaryBitmap(binarizer))
+      const isbn = isbnDeCodigo(resultado.getText())
+      if (isbn) return isbn
+    } catch (error) {
+      if (error instanceof NotFoundException) continue
+      // Un código leído pero con checksum/formato raro no es un ISBN utilizable.
+    }
   }
+
+  return null
 }
 
 function aLuminancia(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
