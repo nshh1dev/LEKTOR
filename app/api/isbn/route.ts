@@ -57,7 +57,10 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
         languages?: { key?: string }[]
       }
       const edicion = fichaOpenLibraryEdicion(payload)
-      if (edicion && (!soloEspanol || edicion.idioma === "es")) {
+      const edicionConIdioma = edicion && soloEspanol && !edicion.idioma
+        ? { ...edicion, idioma: "es" }
+        : edicion
+      if (edicionConIdioma && (!soloEspanol || edicionConIdioma.idioma === "es")) {
         const autorKey = payload.authors?.[0]?.key
         let autor: string | null = null
         if (autorKey && /^\/authors\/[A-Za-z0-9]+$/.test(autorKey)) {
@@ -90,7 +93,7 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
             autor = null
           }
         }
-        return { ...edicion, autor }
+        return { ...edicionConIdioma, autor }
       }
     }
   } catch {
