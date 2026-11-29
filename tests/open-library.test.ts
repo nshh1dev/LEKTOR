@@ -43,6 +43,7 @@ test("consulta una edición exacta por ISBN y conserva título y editorial de es
       anio: 2015,
       paginas: 168,
       portadaUrl: "https://covers.openlibrary.org/b/id/7443586-L.jpg",
+      idioma: null,
     },
   )
 })

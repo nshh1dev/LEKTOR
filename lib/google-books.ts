@@ -8,6 +8,7 @@ export type FichaLibro = {
   anio: number | null
   paginas: number | null
   portadaUrl: string | null
+  idioma?: string | null
 }
 
 export function urlGoogleBooks(isbn13: string, idioma?: "es"): string {
@@ -57,6 +58,7 @@ export async function consultarGoogleBooks(isbn13: string, idioma?: "es"): Promi
       anio: anioDe(info.publishedDate),
       paginas: typeof info.pageCount === "number" && info.pageCount > 0 ? info.pageCount : null,
       portadaUrl: portada,
+      idioma: info.language ?? null,
     }
   } catch {
     return null

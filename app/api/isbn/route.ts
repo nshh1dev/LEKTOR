@@ -36,6 +36,7 @@ type Ficha = {
   anio: number | null
   paginas: number | null
   portadaUrl: string | null
+  idioma?: string | null
 }
 
 function anioValido(anio: number | undefined): number | null {
@@ -51,9 +52,12 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
       cache: "no-store",
     })
     if (edicionResponse.ok) {
-      const payload = (await edicionResponse.json()) as { authors?: { key?: string }[] }
+      const payload = (await edicionResponse.json()) as {
+        authors?: { key?: string }[]
+        languages?: { key?: string }[]
+      }
       const edicion = fichaOpenLibraryEdicion(payload)
-      if (edicion) {
+      if (edicion && (!soloEspanol || edicion.idioma === "es")) {
         const autorKey = payload.authors?.[0]?.key
         let autor: string | null = null
         if (autorKey && /^\/authors\/[A-Za-z0-9]+$/.test(autorKey)) {
@@ -116,6 +120,7 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
       anio: anioValido(doc.first_publish_year),
       paginas: typeof doc.number_of_pages_median === "number" ? doc.number_of_pages_median : null,
       portadaUrl: typeof doc.cover_i === "number" ? `${PORTADA_BASE}/${doc.cover_i}-L.jpg` : null,
+      idioma: tieneIdiomaEspanol(doc.language) ? "es" : null,
     }
   } catch {
     return null
