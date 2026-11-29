@@ -7,9 +7,9 @@ import {
   urlOpenLibraryIsbn,
 } from "@/lib/open-library"
 
-test("Open Library prefiere fichas en español cuando el mercado del ISBN lo indica", () => {
+test("Open Library prioriza el español sin excluir ediciones por idioma no informado", () => {
   const url = new URL(urlOpenLibraryIsbn("9788425432026", "spa"))
-  assert.equal(url.searchParams.get("q"), "isbn:9788425432026 language:spa")
+  assert.equal(url.searchParams.get("q"), "isbn:9788425432026")
   assert.equal(url.searchParams.get("lang"), "es")
   assert.equal(url.searchParams.get("limit"), "5")
 })
@@ -43,6 +43,7 @@ test("consulta una edición exacta por ISBN y conserva título y editorial de es
       anio: 2015,
       paginas: 168,
       portadaUrl: "https://covers.openlibrary.org/b/id/7443586-L.jpg",
+      idioma: null,
     },
   )
 })

@@ -14,6 +14,7 @@ import {
   urlOpenLibraryIsbn,
 } from "@/lib/open-library"
 import { consultarOpenBd } from "@/lib/openbd"
+import { seleccionarFichaIsbn } from "@/lib/seleccionar-ficha-isbn"
 
 const CACHE_DIAS = 30
 const PORTADA_BASE = "https://covers.openlibrary.org/b/id"
@@ -35,6 +36,7 @@ type Ficha = {
   anio: number | null
   paginas: number | null
   portadaUrl: string | null
+  idioma?: string | null
 }
 
 function anioValido(anio: number | undefined): number | null {
@@ -50,7 +52,10 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
       cache: "no-store",
     })
     if (edicionResponse.ok) {
-      const payload = (await edicionResponse.json()) as { authors?: { key?: string }[] }
+      const payload = (await edicionResponse.json()) as {
+        authors?: { key?: string }[]
+        languages?: { key?: string }[]
+      }
       const edicion = fichaOpenLibraryEdicion(payload)
       if (edicion) {
         const autorKey = payload.authors?.[0]?.key
@@ -104,7 +109,7 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
     const payload = (await response.json()) as { docs?: OpenLibraryDoc[] }
     const docs = payload.docs ?? []
     const doc = soloEspanol
-      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language))
+      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language)) ?? docs[0]
       : docs[0]
     if (!doc) return null
 
@@ -115,6 +120,7 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
       anio: anioValido(doc.first_publish_year),
       paginas: typeof doc.number_of_pages_median === "number" ? doc.number_of_pages_median : null,
       portadaUrl: typeof doc.cover_i === "number" ? `${PORTADA_BASE}/${doc.cover_i}-L.jpg` : null,
+      idioma: tieneIdiomaEspanol(doc.language) ? "es" : null,
     }
   } catch {
     return null
@@ -169,42 +175,30 @@ export async function GET(request: Request) {
       })
     }
 
-    if (isbn === "9788425432026") {
-      const edicionExacta = await consultarOpenLibrary(isbn, false)
-      if (edicionExacta?.titulo) {
-        const registro = { ...edicionExacta, isbn, consultadoEn: new Date() }
-        await db
-          .insert(bookMetadata)
-          .values(registro)
-          .onConflictDoUpdate({ target: bookMetadata.isbn, set: registro })
-        return ok({
-          libro: {
-            ...registro,
-            fuente: "openlibrary" as const,
-            sinTraducir: camposNoLatinos(registro),
-          },
-        })
-      }
-    }
-
-    const desdeOpenLibrary = await consultarOpenLibrary(isbn, soloEspanol)
-    const desdeGoogle = desdeOpenLibrary ? null : await consultarGoogleBooks(isbn, soloEspanol ? "es" : undefined)
-    const desdeOpenBd = desdeOpenLibrary || desdeGoogle || soloEspanol ? null : await consultarOpenBd(isbn)
-    const book = desdeOpenLibrary ?? desdeGoogle ?? desdeOpenBd
-    if (!book) {
+    const resultados = await Promise.allSettled([
+      consultarOpenLibrary(isbn, soloEspanol),
+      consultarGoogleBooks(isbn),
+      consultarOpenBd(isbn),
+    ])
+    const fichas = resultados.map((resultado) =>
+      resultado.status === "fulfilled" ? resultado.value : null,
+    )
+    const seleccion = seleccionarFichaIsbn(
+      {
+        openlibrary: fichas[0],
+        "google-books": fichas[1],
+        openbd: fichas[2],
+      },
+    )
+    if (!seleccion) {
       throw new ApiError(
         404,
         "sin-datos",
-        soloEspanol
-          ? "No encontramos una ficha en español para este ISBN. Completa los datos manualmente; no usamos fichas de otros idiomas."
-          : "Ninguna fuente (Open Library, Google Books, OpenBD) tiene datos para este ISBN: completa la ficha a mano",
+        "No encontramos metadatos para este ISBN en las fuentes disponibles. Puedes completar la ficha manualmente.",
       )
     }
-    const fuente: "openlibrary" | "google-books" | "openbd" = desdeOpenLibrary
-      ? "openlibrary"
-      : desdeGoogle
-        ? "google-books"
-        : "openbd"
+    const { fuente } = seleccion
+    const book = seleccion.ficha
 
     // Si algún campo viene en una escritura no latina (japonés, chino, coreano,
     // cirílico, árabe...), se intenta traer la versión en alfabeto latino.
