@@ -145,16 +145,16 @@ test("el costo de envío depende del método de entrega", () => {
   assert.equal(RESERVA_HORAS, 48)
 })
 
-test("la comisión de plataforma es un diez por ciento redondeado al peso", () => {
-  assert.equal(COMISION_PLATAFORMA, 0.1)
+test("la comisión de plataforma es un ocho por ciento redondeado al peso", () => {
+  assert.equal(COMISION_PLATAFORMA, 0.08)
   assert.equal(comisionPlataforma(0), 0)
-  assert.equal(comisionPlataforma(8_000), 800)
-  assert.equal(comisionPlataforma(12_500), 1_250)
-  // El CLP no tiene decimales: 9.990 * 0,1 son 999 pesos exactos y 1.005 son
-  // 100,5, que tienen que quedar en 101 para que el número sea un entero.
-  assert.equal(comisionPlataforma(9_990), 999)
-  assert.equal(comisionPlataforma(1_005), 101)
-  assert.equal(comisionPlataforma(1_004), 100)
+  assert.equal(comisionPlataforma(8_000), 640)
+  assert.equal(comisionPlataforma(12_500), 1_000)
+  // El CLP no tiene decimales: 9.990 * 0,08 son 799,2 pesos y 1.005 son 80,4,
+  // que tienen que quedar en 799 y 80 para que el número sea un entero.
+  assert.equal(comisionPlataforma(9_990), 799)
+  assert.equal(comisionPlataforma(1_005), 80)
+  assert.equal(comisionPlataforma(1_004), 80)
 })
 
 test("la comisión nunca deja al vendedor sin parte", () => {
