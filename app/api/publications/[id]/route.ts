@@ -3,7 +3,7 @@ import { db } from "@/db"
 import { orders, publications, stockMovements, users } from "@/db/schema"
 import { ApiError, getSession, requireSession } from "@/lib/auth"
 import { fail, ok, requireId } from "@/lib/api"
-import { estadoSegunStock, publicationUpdateSchema } from "@/lib/catalog"
+import { MENSAJE_STOCK_UN_EJEMULAR, estadoSegunStock, publicationUpdateSchema, stockAdmitido, type Condicion } from "@/lib/catalog"
 import { normalizeIsbn } from "@/lib/isbn"
 import { programarBarrido } from "@/lib/orders"
 
@@ -109,8 +109,9 @@ export async function PATCH(request: Request, { params }: Params) {
       const bloqueada = await tx.execute<{
         vendedorId: string
         stock: number
+        condicion: Condicion
         estado: "activa" | "pausada" | "agotada"
-      }>(sql`select vendedor_id as "vendedorId", stock, estado from publications where id = ${id} for update`)
+      }>(sql`select vendedor_id as "vendedorId", stock, condicion, estado from publications where id = ${id} for update`)
 
       const actual = bloqueada.rows[0]
       if (!actual) throw new ApiError(404, "not-found", "Publicación no encontrada")
@@ -119,6 +120,10 @@ export async function PATCH(request: Request, { params }: Params) {
       }
 
       const stockFinal = data.stock ?? actual.stock
+      const condicionFinal = data.condicion ?? actual.condicion
+      if (!stockAdmitido(condicionFinal, stockFinal)) {
+        throw new ApiError(400, "stock-sellado", MENSAJE_STOCK_UN_EJEMULAR)
+      }
       const enPausa = data.estado ? data.estado === "pausada" : actual.estado === "pausada"
       const estado = estadoSegunStock(stockFinal, enPausa ? "pausada" : "activa")
 
