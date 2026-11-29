@@ -109,7 +109,8 @@ async function consultarOpenLibrary(isbn13: string, soloEspanol: boolean): Promi
     const payload = (await response.json()) as { docs?: OpenLibraryDoc[] }
     const docs = payload.docs ?? []
     const doc = soloEspanol
-      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language))
+      ? docs.find((candidato) => tieneIdiomaEspanol(candidato.language)) ??
+        docs.find((candidato) => !candidato.language?.length)
       : docs[0]
     if (!doc) return null
 

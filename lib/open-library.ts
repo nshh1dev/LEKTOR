@@ -20,7 +20,6 @@ export function tieneIdiomaEspanol(idiomas: string[] | undefined): boolean {
 export function urlOpenLibraryIsbn(isbn13: string, idioma?: "spa"): string {
   const params = new URLSearchParams({ q: `isbn:${isbn13}`, fields: `${CAMPOS},language`, limit: idioma ? "5" : "1" })
   if (idioma) {
-    params.set("q", `isbn:${isbn13} language:spa`)
     params.set("lang", "es")
   }
   return `${OPEN_LIBRARY_URL}?${params.toString()}`
