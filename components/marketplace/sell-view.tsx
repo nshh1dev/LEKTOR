@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { ArrowLeft, Check, LoaderCircle, Search, X } from "lucide-react"
@@ -15,8 +15,8 @@ import { ChipGroup } from "@/components/arc/chip-group/chip-group"
 import { avisar } from "@/components/notificacion/avisar"
 import { FaltanDatos } from "@/components/notificacion/avisos"
 import { mensajeDeFallo, resumenFaltantes } from "@/lib/avisos"
-import { CATEGORIAS, CONDICIONES, listaFotosAUrls, publicarFormSchema, type Categoria, type Condicion, type LibroIsbn, type PublicarFormValues } from "@/lib/catalog"
-import { formatearPrecio, precioANumero } from "@/lib/entrada"
+import { CATEGORIAS, CONDICIONES, cuerpoDePublicacion, listaFotosAUrls, publicarFormSchema, type Categoria, type Condicion, type LibroIsbn, type PublicarFormValues } from "@/lib/catalog"
+import { formatearPrecio } from "@/lib/entrada"
 import { formatIsbn, isValidIsbn, normalizeIsbn } from "@/lib/isbn"
 import { MensajeError, MensajeNoLatino } from "@/components/marketplace/shared"
 import { api } from "@/components/marketplace/api"
@@ -55,6 +55,13 @@ export function PublicarView({
   const [libro, setLibro] = useState<LibroIsbn | null>(null)
   const [portadaOpenLibrary, setPortadaOpenLibrary] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  const [origenIsbn, setOrigenIsbn] = useState<"escaner" | "manual" | null>(null)
+  const inicioPublicacion = useRef<number>(0)
+  const inicioEscaner = useRef<number | null>(null)
+
+  useEffect(() => {
+    inicioPublicacion.current = Date.now()
+  }, [])
 
   const {
     register,
@@ -236,19 +243,11 @@ export function PublicarView({
     return handleSubmit(async (values) => {
       setEnviando(true)
       try {
-        const payload = {
-          titulo: values.titulo,
-          autor: values.autor,
-          editorial: values.editorial,
-          volumen: values.volumen ? Number(values.volumen) : null,
-          categoria: values.categoria,
-          condicion: values.condicion,
-          precio: precioANumero(values.precio),
-          stock: Number(values.stock),
-          isbn: values.isbn ? normalizeIsbn(values.isbn) : "",
-          descripcion: values.descripcion,
-          fotos: listaFotosAUrls(values.fotos),
-        }
+        const duracionSegundos = Math.round((Date.now() - (inicioPublicacion.current ?? Date.now())) / 1000)
+        const payload = cuerpoDePublicacion(values, {
+          isbnEscaneado: origenIsbn === "escaner" && Boolean(values.isbn),
+          duracionPublicacionSegundos: duracionSegundos <= 86_400 ? duracionSegundos : null,
+        })
         await api("/api/publications", { method: "POST", body: JSON.stringify(payload) })
         avisar.ok({
           titulo: "Ejemplar publicado",
@@ -256,6 +255,8 @@ export function PublicarView({
           referencia: values.titulo,
         })
         reset()
+        setOrigenIsbn(null)
+        inicioPublicacion.current = Date.now()
         setLibro(null)
         setPortadaOpenLibrary(null)
         onPublicado()
@@ -297,7 +298,10 @@ export function PublicarView({
           type="button"
           variant={modo === "escaner" ? "default" : "ghost"}
           className="flex-1"
-          onClick={() => setModo("escaner")}
+          onClick={() => {
+            inicioEscaner.current = Date.now()
+            setModo("escaner")
+          }}
         >
           Escanear ISBN
         </Button>
@@ -313,7 +317,14 @@ export function PublicarView({
 
       {modo === "escaner" && (
         <div className="flex flex-col gap-3">
-          <EscanerIsbn onDetectado={(valor) => void consultarIsbn(valor)} />
+          <EscanerIsbn onDetectado={(valor) => {
+            setOrigenIsbn("escaner")
+            if (inicioEscaner.current !== null) {
+              inicioPublicacion.current = inicioEscaner.current
+              inicioEscaner.current = null
+            }
+            void consultarIsbn(valor)
+          }} />
           {buscando && (
             <div role="status" aria-live="polite" className="flex items-center gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
               <LoaderCircle className="size-4 shrink-0 animate-spin text-oro" aria-hidden="true" />
@@ -329,7 +340,10 @@ export function PublicarView({
                 placeholder="978-8-4160-9656-7"
                 className="font-mono"
                 value={isbnActual}
-                onChange={(event) => setValue("isbn", formatIsbn(event.target.value), { shouldValidate: true })}
+                onChange={(event) => {
+                  setOrigenIsbn("manual")
+                  setValue("isbn", formatIsbn(event.target.value), { shouldValidate: true })
+                }}
                 aria-invalid={errors.isbn ? true : undefined}
                 aria-describedby={errors.isbn ? "isbn-error" : undefined}
               />

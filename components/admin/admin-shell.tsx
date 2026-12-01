@@ -13,6 +13,7 @@ import {
   ChevronUp,
   ScanBarcode,
   Users,
+  Gauge,
 } from "lucide-react"
 import {
   Sidebar,
@@ -62,6 +63,7 @@ export function AdminShell({
     { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
     { title: "Productos", url: "/productos", icon: Package },
     { title: "Reportes", url: "/reportes", icon: FileBarChart2, soloAdmin: true },
+    { title: "Indicadores", url: "/indicadores", icon: Gauge, soloAdmin: true },
     { title: "Escáner", url: "/escaner", icon: ScanBarcode },
     { title: "Usuarios", url: "/dashboard/usuarios", icon: Users, soloAdmin: true },
   ].filter((item) => !item.soloAdmin || user.rol === "admin")

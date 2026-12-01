@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Aviso } from "@/components/notificacion/avisos"
 import { errorDeCamara, isbnDeCodigo } from "@/lib/escaner"
+import { cuerpoEventoEscaner } from "@/lib/catalog"
 
 export function EscanerIsbn({
   onDetectado,
@@ -99,7 +100,20 @@ export function EscanerIsbn({
           }
           if (!resultado) return
           const isbn = isbnDeCodigo(resultado.getText())
-          if (!isbn) return
+          void fetch("/api/metricas/escaner", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(cuerpoEventoEscaner(Boolean(isbn))),
+          }).catch(() => undefined)
+          if (!isbn) {
+            cancelado = true
+            control.stop()
+            detener()
+            setActivo(false)
+            setIniciando(false)
+            setError("El código se leyó, pero no corresponde a un ISBN válido.")
+            return
+          }
           cancelado = true
           control.stop()
           detener()
@@ -156,7 +170,11 @@ export function EscanerIsbn({
         <p role="status" className="text-xs text-muted-foreground">
           {activo ? iniciando ? "Iniciando cámara…" : "Apunta al código de barras ISBN (978 o 979), no a un QR. Busca buena luz y mantén el libro quieto." : "La cámara se usa solo para leer el ISBN; no se guardan ni se envían imágenes."}
         </p>
-        {error && <Aviso titulo="No se pudo abrir la cámara">{error}</Aviso>}
+        {error && (
+          <Aviso titulo={error.includes("ISBN") ? "El código leído no es ISBN válido" : "No se pudo abrir la cámara"}>
+            {error}
+          </Aviso>
+        )}
         <Button
           type="button"
           variant={activo ? "secondary" : "default"}

@@ -47,6 +47,8 @@ export const publications = pgTable(
     precio: integer("precio").notNull(),
     stock: integer("stock").notNull().default(1),
     isbn: varchar("isbn", { length: 20 }),
+    isbnEscaneado: boolean("isbn_escaner").default(false),
+    duracionPublicacionSegundos: integer("duracion_publicacion_segundos"),
     descripcion: text("descripcion"),
     fotos: jsonb("fotos").$type<string[]>().notNull().default([]),
     estado: varchar("estado", { length: 20 }).notNull().default("activa"),
@@ -67,6 +69,16 @@ export const publications = pgTable(
     index("publications_categoria_precio_idx").on(table.categoria, table.precio),
     index("publications_isbn_idx").on(table.isbn),
   ],
+)
+
+export const isbnScanEvents = pgTable(
+  "isbn_scan_events",
+  {
+    id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+    correcta: boolean("correcta").notNull(),
+    fechaCreacion: timestamp("fecha_creacion", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("isbn_scan_events_fecha_idx").on(table.fechaCreacion)],
 )
 
 export const orders = pgTable(

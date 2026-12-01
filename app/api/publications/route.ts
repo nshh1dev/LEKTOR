@@ -213,6 +213,8 @@ export async function POST(request: Request) {
         precio: data.precio,
         stock: data.stock,
         isbn: data.isbn ? normalizeIsbn(data.isbn) : null,
+        isbnEscaneado: data.isbnEscaneado,
+        duracionPublicacionSegundos: data.duracionPublicacionSegundos ?? null,
         descripcion: data.descripcion || null,
         fotos: data.fotos ?? [],
         estado: data.stock > 0 ? "activa" : "agotada",
