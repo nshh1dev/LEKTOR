@@ -4,7 +4,7 @@ import { and, asc, count, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { redirect } from "next/navigation"
 import { db } from "@/db"
-import { bookMetadata, orders, publications, stockMovements, users } from "@/db/schema"
+import { bookMetadata, isbnScanEvents, orders, publications, reviews, stockMovements, users } from "@/db/schema"
 import { ApiError, getSession, requireSession, type SafeUser } from "@/lib/auth"
 import { RESERVA_HORAS, esStaff, estadoSegunStock } from "@/lib/catalog"
 import type {
@@ -532,6 +532,60 @@ export async function reportePanel({ dias }: PanelReportesQuery) {
     vendedores,
     entregas: entregas.map((fila) => ({ metodo: fila.metodo, total: fila.total })),
     ordenesDetalle,
+  }
+}
+
+export async function kpisProductoPanel({ dias }: PanelReportesQuery) {
+  const desde = inicioDiaSantiago(dias)
+  const [publicacionesKpi, escaneos, valoraciones] = await Promise.all([
+    db.select({
+      publicadas: sql<number>`count(*)::int`,
+      escaneadas: sql<number>`count(*) filter (where ${publications.isbnEscaneado})::int`,
+      conDatoEscaner: sql<number>`count(*) filter (where ${publications.isbnEscaneado} is not null)::int`,
+      duracionPromedio: sql<number | null>`round(avg(${publications.duracionPublicacionSegundos}))::int`,
+    }).from(publications).where(gte(publications.fechaPublicacion, desde)),
+    db.select({
+      total: sql<number>`count(*)::int`,
+      correctas: sql<number>`count(*) filter (where ${isbnScanEvents.correcta})::int`,
+    }).from(isbnScanEvents).where(gte(isbnScanEvents.fechaCreacion, desde)),
+    db.select({
+      total: sql<number>`count(*)::int`,
+      favorables: sql<number>`count(*) filter (where ${reviews.puntaje} >= 4)::int`,
+      promedio: sql<number | null>`round(avg(${reviews.puntaje})::numeric, 2)`,
+    }).from(reviews).where(and(gte(reviews.fechaCreacion, desde), eq(reviews.visible, true))),
+  ])
+  const [publicacionesData] = publicacionesKpi
+  const [escaneosData] = escaneos
+  const [valoracionesData] = valoraciones
+  return {
+    dias,
+    metas: { usoEscaner: 70, tiempoPublicacionSegundos: 60, lecturaCorrecta: 90, satisfaccion: 80, disponibilidad: 99 },
+    escaner: {
+      publicaciones: publicacionesData?.publicadas ?? 0,
+      publicacionesEscaneadas: publicacionesData?.escaneadas ?? 0,
+      publicacionesConDatoEscaner: publicacionesData?.conDatoEscaner ?? 0,
+      porcentajePublicaciones: publicacionesData?.conDatoEscaner
+        ? Math.round((publicacionesData.escaneadas / publicacionesData.conDatoEscaner) * 100)
+        : null,
+      lecturas: escaneosData?.total ?? 0,
+      lecturasCorrectas: escaneosData?.correctas ?? 0,
+      porcentajeLecturaCorrecta: escaneosData?.total
+        ? Math.round((escaneosData.correctas / escaneosData.total) * 100)
+        : null,
+    },
+    publicacion: {
+      total: publicacionesData?.publicadas ?? 0,
+      duracionPromedioSegundos: publicacionesData?.duracionPromedio ?? null,
+    },
+    satisfaccion: {
+      total: valoracionesData?.total ?? 0,
+      favorables: valoracionesData?.favorables ?? 0,
+      promedioEstrellas: valoracionesData?.promedio ?? null,
+      porcentaje: valoracionesData?.total
+        ? Math.round((valoracionesData.favorables / valoracionesData.total) * 100)
+        : null,
+    },
+    disponibilidad: { porcentaje: null, medicion: "sin_medicion" as const },
   }
 }
 

@@ -182,12 +182,14 @@ export const publicationInputSchema = z.object({
   precio: precioEsquema,
   stock: z.coerce.number().int().min(1, "El stock debe ser al menos 1").max(999).default(1),
   isbn: z.union([isbnField, z.literal("")]).optional(),
+  isbnEscaneado: z.boolean().default(false),
+  duracionPublicacionSegundos: z.number().int().min(0).max(86_400).nullable().optional(),
   descripcion: z.string().trim().max(2000).optional(),
   fotos: z.array(z.string().trim().refine(esUrlValida, "Las fotos deben ser URLs o rutas válidas")).max(6).default([]),
 })
 
 const publicationUpdateBaseSchema = publicationInputSchema
-  .omit({ isbn: true, stock: true })
+  .omit({ isbn: true, stock: true, isbnEscaneado: true, duracionPublicacionSegundos: true })
   .partial()
   .extend({
     isbn: z.union([isbnField, z.literal("")]).optional(),
@@ -766,6 +768,33 @@ export const publicarFormSchema = z.object({
 })
 
 export type PublicarFormValues = z.infer<typeof publicarFormSchema>
+
+export function cuerpoDePublicacion(
+  valores: Omit<PublicarFormValues, "precio"> & { precio: string },
+  metricas: { isbnEscaneado: boolean; duracionPublicacionSegundos: number | null },
+): z.infer<typeof publicationInputSchema> {
+  return {
+    titulo: valores.titulo,
+    autor: valores.autor,
+    editorial: valores.editorial,
+    volumen: valores.volumen ? Number(valores.volumen) : null,
+    categoria: valores.categoria,
+    condicion: valores.condicion,
+    precio: precioANumero(valores.precio) as number,
+    stock: valores.stock,
+    isbn: valores.isbn ? normalizeIsbn(valores.isbn) : "",
+    isbnEscaneado: metricas.isbnEscaneado,
+    duracionPublicacionSegundos: metricas.duracionPublicacionSegundos,
+    descripcion: valores.descripcion,
+    fotos: listaFotosAUrls(valores.fotos),
+  }
+}
+
+export const eventoEscanerSchema = z.object({ correcta: z.boolean() })
+
+export function cuerpoEventoEscaner(correcta: boolean): z.infer<typeof eventoEscanerSchema> {
+  return { correcta }
+}
 
 /**
  * Formulario de checkout: valida con las mismas reglas que la API, pero conserva

@@ -1,0 +1,1 @@
+ALTER TABLE "publications" ALTER COLUMN "isbn_escaner" SET DEFAULT false;
