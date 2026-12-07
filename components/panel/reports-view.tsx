@@ -149,8 +149,8 @@ export function ReportsView() {
       {error ? <Aviso tono="falla" titulo="No se pudieron calcular los reportes" className="mb-4">{error}</Aviso> : null}
 
       {cargando && !data ? (
-        <div className="grid gap-4 md:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, indice) => (
+        <div className="grid gap-4 md:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, indice) => (
             <Skeleton key={indice} className="h-24 w-full rounded-xl" />
           ))}
         </div>
@@ -158,7 +158,7 @@ export function ReportsView() {
 
       {data && (
         <>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-3">
             <ResumenCard label="Ventas completadas" value={formatCLP(data.resumen.ventas)} hint="Órdenes recibidas" />
             <ResumenCard
               label="Órdenes"
@@ -167,15 +167,9 @@ export function ReportsView() {
               tone={data.resumen.canceladas > 0 ? "warning" : "default"}
             />
             <ResumenCard
-              label="Ticket promedio"
+              label="Compra promedio"
               value={formatCLP(data.resumen.ticketPromedio)}
               hint={`${data.resumen.recibidas} ventas concretadas`}
-            />
-            <ResumenCard
-              label="Balance de bodega"
-              value={`${data.resumen.movimientos.balance >= 0 ? "+" : ""}${data.resumen.movimientos.balance}`}
-              hint={`${data.resumen.movimientos.entradas} entradas · ${data.resumen.movimientos.salidas} salidas`}
-              tone={data.resumen.movimientos.balance >= 0 ? "positive" : "warning"}
             />
           </div>
 
@@ -480,7 +474,7 @@ function ResumenCard({
   label: string
   value: string
   hint: string
-  tone?: "default" | "positive" | "warning"
+  tone?: "default" | "warning"
 }) {
   return (
     <Card>
@@ -494,7 +488,6 @@ function ResumenCard({
         <div
           className={cn(
             "text-2xl font-semibold",
-            tone === "positive" && "text-emerald-600",
             tone === "warning" && "text-amber-600",
           )}
         >
