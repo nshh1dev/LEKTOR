@@ -2,6 +2,8 @@ import { and, count, desc, eq, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { publications, users } from "@/db/schema"
 import { LektorMarketplace } from "@/components/lektor-marketplace"
+import { getSession } from "@/lib/auth"
+import { toSesionUsuario } from "@/lib/panel"
 import type { Facetas, Paginacion, PublicacionListItem } from "@/lib/catalog"
 
 export const dynamic = "force-dynamic"
@@ -10,6 +12,10 @@ const POR_PAGINA = 12
 const estadoVisible = and(eq(publications.estado, "activa"), eq(users.activo, true))
 
 export default async function HomePage() {
+  // La sesión se resuelve también en el servidor: así el primer render ya conoce a
+  // la persona y un F5 no depende de que `/api/auth/me` alcance a responder.
+  const sesion = await getSession()
+
   const [filas, [facetasPrecios], [activos], categorias, condiciones, comunas, regiones, editoriales] =
     await Promise.all([
       db
@@ -128,6 +134,7 @@ export default async function HomePage() {
       initialPublications={initialPublications}
       initialFacetas={facetas}
       initialPaginacion={paginacion}
+      initialUser={sesion ? toSesionUsuario(sesion) : null}
     />
   )
 }

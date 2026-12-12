@@ -9,6 +9,14 @@ import { sessions, users, type User } from "@/db/schema"
 export const SESSION_COOKIE = "lektor_session"
 export const SESSION_DURATION_MS = 1000 * 60 * 60 * 24
 
+/**
+ * La cookie solo transporta el token: quién vale y hasta cuándo lo decide la fila
+ * de `sessions`. Se le da un margen amplio en el navegador para que un reinicio, la
+ * restauración de pestañas o el cierre de una ventana de incógnito no la descarten
+ * antes de tiempo. Una cookie vieja sin fila en la base no autentica nada.
+ */
+export const SESSION_COOKIE_MAX_AGE_S = 60 * 60 * 24 * 30
+
 export type SafeUser = Pick<
   User,
   "id" | "email" | "nombre" | "rol" | "activo" | "avatarUrl" | "telefono" | "comuna" | "region"
@@ -42,13 +50,11 @@ export async function createSessionToken(userId: string): Promise<string> {
 }
 
 /**
- * La cookie no lleva `expires` a propósito: es cookie de sesión y la termina el
- * navegador al cerrarse. La vigencia la decide la fila de `sessions`, que es lo
- * único que se puede renovar en cualquier contexto. Al revés —ponerle fecha y
- * depender de que el navegador la respete— obliga a reescribir la cookie cada
- * vez que la sesión se alarga, y esa escritura solo se puede hacer desde un Route
- * Handler o una Server Action, no desde `getSession()`, que también la llaman las
- * páginas del panel.
+ * La cookie se guarda con una fecha larga y la vigencia real la decide la fila de
+ * `sessions`, que es lo único que se puede renovar en cualquier contexto. Al revés
+ * —depender de que el navegador conserve una cookie de sesión— el simple reinicio
+ * del navegador o la restauración de pestañas cerraba la sesión aunque la fila
+ * siguiera viva.
  */
 export async function setSessionCookie(token: string): Promise<void> {
   const store = await cookies()
@@ -57,6 +63,7 @@ export async function setSessionCookie(token: string): Promise<void> {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
+    maxAge: SESSION_COOKIE_MAX_AGE_S,
   })
 }
 
