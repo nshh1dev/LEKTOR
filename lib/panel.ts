@@ -91,8 +91,8 @@ export async function resumenPanel() {
     [{ recibidas = 0 } = { recibidas: 0 }],
     estadosPublicacion,
     estadosOrden,
-    [stock = { unidades: 0, agotadas: 0 }] = [
-      { unidades: 0, agotadas: 0 },
+    [stock = { unidades: 0 }] = [
+      { unidades: 0 },
     ],
   ] = await Promise.all([
     db.select({ totalUsuarios: sql<number>`count(*)::int` }).from(users),
@@ -139,12 +139,11 @@ export async function resumenPanel() {
     db
       .select({
         unidades: sql<number>`coalesce(sum(${publications.stock}), 0)::int`,
-        agotadas: sql<number>`count(*) filter (where ${publications.stock} = 0)::int`,
       })
       .from(publications),
   ])
 
-  const [ordenesRecientes, topPublicaciones, topVendedores, movimientos, alertasStock] = await Promise.all([
+  const [ordenesRecientes, topPublicaciones, topVendedores, movimientos] = await Promise.all([
     db
       .select({
         id: orders.id,
@@ -198,19 +197,6 @@ export async function resumenPanel() {
       .innerJoin(users, eq(stockMovements.usuarioId, users.id))
       .orderBy(desc(stockMovements.fechaCreacion))
       .limit(8),
-    db
-      .select({
-        id: publications.id,
-        titulo: publications.titulo,
-        stock: publications.stock,
-        estado: publications.estado,
-        vendedor: users.nombre,
-      })
-      .from(publications)
-      .innerJoin(users, eq(publications.vendedorId, users.id))
-      .where(sql`${publications.stock} = 0`)
-      .orderBy(asc(publications.stock), desc(publications.fechaPublicacion))
-      .limit(8),
   ])
 
   const ventasMesNumero = aInt(ventasMes)
@@ -220,7 +206,6 @@ export async function resumenPanel() {
     kpis: {
       publicaciones: totalPublicaciones,
       unidades: stock.unidades,
-      agotadas: stock.agotadas,
       ordenes: totalOrdenes,
       ordenesHoy: hoy,
       recibidas,
@@ -247,7 +232,6 @@ export async function resumenPanel() {
     topPublicaciones,
     topVendedores,
     movimientos,
-    alertasStock,
     reservaHoras: RESERVA_HORAS,
   }
 }
