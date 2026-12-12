@@ -13,6 +13,7 @@ import { Pool } from "pg"
 const TABLAS = [
   "notifications",
   "stock_movements",
+  "isbn_scan_events",
   "book_metadata",
   "chat_messages",
   "orders",
