@@ -93,7 +93,7 @@ async function main() {
       categoria: "Mangas",
       condicion: "Usado - Buen estado",
       precio: 8000,
-      stock: 2,
+      stock: 1,
       isbn: "9788420673219",
       descripcion: "Musashi Miyamoto comienza su camino del espadachín. Lomo intacto y páginas limpias.",
       vendedorEmail: "nico@lektor.cl",
@@ -858,6 +858,33 @@ async function main() {
     },
   ]
 
+  /**
+   * Métricas de demostración para que los indicadores de producto del panel
+   * muestren cifras en vez de "Sin datos". Las publicaciones más antiguas del
+   * catálogo se dejan como `null` (anteriores a la instrumentación, no se
+   * reconstruyen), unas pocas se marcan como ingresadas a mano y el resto como
+   * escaneadas. La duración es determinista para que el seed siga siendo igual
+   * en cada corrida.
+   */
+  const SIN_DATO_ESCANER = new Set([
+    "Vagabond Vol. 1",
+    "Batman: The Long Halloween",
+    "Hábitos Atómicos",
+    "Chainsaw Man Vol. 1",
+    "Watchmen",
+    "El nombre del viento",
+    "One Piece Vol. 1",
+    "Naruto Vol. 1",
+  ])
+  const SIN_ESCANER = new Set([
+    "Saga Vol. 1",
+    "V de Vendetta",
+    "The Sandman Vol. 1",
+    "Superman: Red Son",
+    "Cien años de soledad",
+    "El Principito",
+  ])
+
   const alreadyPublished = new Set(
     (await db.select({ titulo: schema.publications.titulo }).from(schema.publications)).map((p) =>
       p.titulo.toLowerCase(),
@@ -874,24 +901,29 @@ async function main() {
     await db
       .insert(schema.publications)
       .values(
-        insertable.map((p) => ({
-          titulo: p.titulo,
-          autor: p.autor,
-          editorial: p.editorial,
-          volumen: p.volumen ?? null,
-          categoria: p.categoria,
-          condicion: p.condicion,
-          precio: p.precio,
-          stock: p.condicion === "Sellado" ? p.stock : Math.min(p.stock, 1),
-          isbn: corregirIsbn(p.isbn),
-          isbnEscaneado: null,
-          descripcion: p.descripcion,
-          fotos: [],
-          vendedorId: byEmail[p.vendedorEmail]!.id,
-          // La pausa se decide en el seed: el catálogo tiene que mostrar también
-          // una publicación detenida y no solo las activas y las agotadas.
-          estado: p.pausada ? "pausada" : "activa",
-        })),
+        insertable.map((p, indice) => {
+          const conDato = !SIN_DATO_ESCANER.has(p.titulo)
+          return {
+            titulo: p.titulo,
+            autor: p.autor,
+            editorial: p.editorial,
+            volumen: p.volumen ?? null,
+            categoria: p.categoria,
+            condicion: p.condicion,
+            precio: p.precio,
+            stock: p.condicion === "Sellado" ? p.stock : Math.min(p.stock, 1),
+            isbn: corregirIsbn(p.isbn),
+            isbnEscaneado: conDato ? !SIN_ESCANER.has(p.titulo) : null,
+            // Entre 28 y 62 segundos, la meta del panel es de 60 s o menos.
+            duracionPublicacionSegundos: conDato ? 28 + ((indice * 17) % 35) : null,
+            descripcion: p.descripcion,
+            fotos: [],
+            vendedorId: byEmail[p.vendedorEmail]!.id,
+            // La pausa se decide en el seed: el catálogo tiene que mostrar también
+            // una publicación detenida y no solo las activas y las agotadas.
+            estado: p.pausada ? "pausada" : "activa",
+          }
+        }),
       )
   }
 
@@ -912,6 +944,24 @@ async function main() {
       .update(schema.publications)
       .set({ isbn: corregido })
       .where(eq(schema.publications.id, row.id))
+  }
+
+  /**
+   * Lecturas de ISBN de los últimos 30 días para el indicador de lectura
+   * correcta. Se deja una de cada trece como fallida para que el porcentaje no
+   * salga perfecto. Igual que el resto del seed, solo se escribe si no hay datos.
+   */
+  const [scanCount] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(schema.isbnScanEvents)
+
+  if (!scanCount || scanCount.total === 0) {
+    await db.insert(schema.isbnScanEvents).values(
+      Array.from({ length: 140 }, (_, indice) => ({
+        correcta: indice % 13 !== 0,
+        fechaCreacion: new Date(Date.now() - indice * 5 * 3_600_000),
+      })),
+    )
   }
 
   const [orderCount] = await db
@@ -1164,6 +1214,265 @@ async function main() {
         puntoRetiro: "Librería La Cordillera, Temuco",
         horas: 240,
       },
+      // Ventas del mes en curso: sostienen la comparación contra el mes previo
+      // del dashboard y el volumen de los reportes de 7 y 30 días.
+      {
+        publication: catalogue.find((p) => p.titulo === "El Principito" && p.stock > 0),
+        compradorEmail: "camila@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Las Condes",
+        region: "Región Metropolitana",
+        puntoRetiro: "Librería Qué Leo, Las Condes",
+        horas: 36,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Saga Vol. 1" && p.stock > 0),
+        compradorEmail: "camila@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Apoquindo 4500, Of. 1102",
+        comuna: "Las Condes",
+        region: "Región Metropolitana",
+        puntoRetiro: null,
+        horas: 54,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Dune" && p.stock > 0),
+        compradorEmail: "beto@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Argentina 55, Depto. 903",
+        comuna: "Chillán",
+        region: "Región del Ñuble",
+        puntoRetiro: null,
+        horas: 70,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Spy x Family Vol. 1" && p.stock > 0),
+        compradorEmail: "gabi@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "La Serena",
+        region: "Región de Coquimbo",
+        puntoRetiro: "Biblioteca Gabriela Mistral, La Serena",
+        horas: 90,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Batman: The Long Halloween" && p.stock > 0),
+        compradorEmail: "nico@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Los Carrera 890, Depto. 21",
+        comuna: "Concepción",
+        region: "Región del Biobío",
+        puntoRetiro: null,
+        horas: 130,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "The Killing Joke" && p.stock > 0),
+        compradorEmail: "camila@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Apoquindo 4500, Of. 1102",
+        comuna: "Las Condes",
+        region: "Región Metropolitana",
+        puntoRetiro: null,
+        horas: 150,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "1984" && p.stock > 0),
+        compradorEmail: "flopi@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Diego Portales 1200, Depto. 8",
+        comuna: "Puerto Montt",
+        region: "Región de Los Lagos",
+        puntoRetiro: null,
+        horas: 170,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Ready Player One" && p.stock > 0),
+        compradorEmail: "heli@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Arica",
+        region: "Región de Arica y Parinacota",
+        puntoRetiro: "Librería El Poeta, Arica",
+        horas: 210,
+      },
+      // Mes anterior: la comparación del dashboard no queda desproporcionada
+      // frente a las ventas del mes en curso.
+      {
+        publication: catalogue.find((p) => p.titulo === "El alquimista" && p.stock > 0),
+        compradorEmail: "cami@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Osorno",
+        region: "Región de Los Lagos",
+        puntoRetiro: "Librería Qué Leo, Osorno",
+        horas: 520,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Fables Vol. 1" && p.stock > 0),
+        compradorEmail: "dani@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Copiapó 745, Depto. 12",
+        comuna: "Copiapó",
+        region: "Región de Atacama",
+        puntoRetiro: null,
+        horas: 640,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "V de Vendetta" && p.stock > 0),
+        compradorEmail: "beto@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Argentina 55, Depto. 903",
+        comuna: "Chillán",
+        region: "Región del Ñuble",
+        puntoRetiro: null,
+        horas: 780,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Watchmen" && p.stock > 0),
+        compradorEmail: "heli@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. 18 de Septiembre 322, Of. 4",
+        comuna: "Arica",
+        region: "Región de Arica y Parinacota",
+        puntoRetiro: null,
+        horas: 900,
+      },
+      // Meses anteriores: dan forma a la serie de los reportes de 90 y 365 días
+      // sin alterar la comparación del mes en curso.
+      {
+        publication: catalogue.find((p) => p.titulo === "Cien años de soledad" && p.stock > 0),
+        compradorEmail: "dani@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Copiapó 745, Depto. 12",
+        comuna: "Copiapó",
+        region: "Región de Atacama",
+        puntoRetiro: null,
+        horas: 1100,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Fundación" && p.stock > 0),
+        compradorEmail: "patrik@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Curicó",
+        region: "Región del Maule",
+        puntoRetiro: "Librería El Lector, Curicó",
+        horas: 1220,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "La sombra del viento" && p.stock > 0),
+        compradorEmail: "cami@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Rodríguez 411, Depto. 2",
+        comuna: "Osorno",
+        region: "Región de Los Lagos",
+        puntoRetiro: null,
+        horas: 1350,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Demon Slayer: Kimetsu no Yaiba Vol. 1" && p.stock > 0),
+        compradorEmail: "tati@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Maipú",
+        region: "Región Metropolitana",
+        puntoRetiro: "Punto 7, Mall Florida Center",
+        horas: 1480,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Ultimate Spider-Man Vol. 1" && p.stock > 0),
+        compradorEmail: "beto@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Argentina 55, Depto. 903",
+        comuna: "Chillán",
+        region: "Región del Ñuble",
+        puntoRetiro: null,
+        horas: 1600,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Ficciones" && p.stock > 0),
+        compradorEmail: "flopi@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Puerto Montt",
+        region: "Región de Los Lagos",
+        puntoRetiro: "Librería La Provechienta, Puerto Montt",
+        horas: 1750,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Pedro Páramo" && p.stock > 0),
+        compradorEmail: "gabi@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Recoleta 1290, Of. 55",
+        comuna: "La Serena",
+        region: "Región de Coquimbo",
+        puntoRetiro: null,
+        horas: 1900,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Neuromante" && p.stock > 0),
+        compradorEmail: "dani@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Copiapó 745, Depto. 12",
+        comuna: "Copiapó",
+        region: "Región de Atacama",
+        puntoRetiro: null,
+        horas: 2100,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Los detectives salvajes" && p.stock > 0),
+        compradorEmail: "flopi@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "retiro_punto",
+        direccion: null,
+        comuna: "Puerto Montt",
+        region: "Región de Los Lagos",
+        puntoRetiro: "Librería La Provechienta, Puerto Montt",
+        horas: 2300,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "El hobbit" && p.stock > 0),
+        compradorEmail: "beto@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Argentina 55, Depto. 903",
+        comuna: "Chillán",
+        region: "Región del Ñuble",
+        puntoRetiro: null,
+        horas: 2500,
+      },
+      {
+        publication: catalogue.find((p) => p.titulo === "Tokyo Ghoul Vol. 1" && p.stock > 0),
+        compradorEmail: "cami@lektor.cl",
+        estado: "recibida",
+        metodoEntrega: "envio_domicilio",
+        direccion: "Av. Rodríguez 411, Depto. 2",
+        comuna: "Osorno",
+        region: "Región de Los Lagos",
+        puntoRetiro: null,
+        horas: 2700,
+      },
     ].filter((order) => order.publication && byEmail[order.compradorEmail])
 
     for (const order of demoOrders) {
@@ -1250,6 +1559,7 @@ async function main() {
         compradorId: schema.orders.compradorId,
         vendedorId: schema.orders.vendedorId,
         titulo: schema.orders.tituloSnapshot,
+        fechaCreacion: schema.orders.fechaCreacion,
       })
       .from(schema.orders)
       .where(eq(schema.orders.estado, "recibida"))
@@ -1267,6 +1577,23 @@ async function main() {
       "My Hero Academia Vol. 1": { puntaje: 5 },
       "Fullmetal Alchemist Vol. 1": { puntaje: 4 },
       "Berserk": { puntaje: 4 },
+      "El Principito": { puntaje: 5 },
+      "Saga Vol. 1": { puntaje: 4 },
+      "Batman: The Long Halloween": { puntaje: 5 },
+      "Spy x Family Vol. 1": { puntaje: 5 },
+      "The Killing Joke": { puntaje: 4 },
+      "Ready Player One": { puntaje: 3 },
+      "Cien años de soledad": { puntaje: 5 },
+      "Fundación": { puntaje: 4 },
+      "La sombra del viento": { puntaje: 5 },
+      "Demon Slayer: Kimetsu no Yaiba Vol. 1": { puntaje: 5 },
+      "Ultimate Spider-Man Vol. 1": { puntaje: 4 },
+      "Ficciones": { puntaje: 5 },
+      "Pedro Páramo": { puntaje: 4 },
+      "Neuromante": { puntaje: 4 },
+      "Los detectives salvajes": { puntaje: 5 },
+      "El hobbit": { puntaje: 5 },
+      "Tokyo Ghoul Vol. 1": { puntaje: 3 },
     }
 
     const nombrePorId = new Map(all.map((u) => [u.id, u.nombre]))
@@ -1284,6 +1611,10 @@ async function main() {
           publicacionId: orden.publicacionId,
           vendedorId: orden.vendedorId,
           puntaje: guion.puntaje,
+          // La reseña llega después de la compra recibida, no en la fecha del seed.
+          fechaCreacion: new Date(
+            Math.min(Date.now() - 60 * 60 * 1000, orden.fechaCreacion.getTime() + 36 * 3_600_000),
+          ),
         })
         .returning({ id: schema.reviews.id })
 
@@ -1336,11 +1667,11 @@ async function main() {
       }
 
       const historia: DemoMovimiento[] = [
-        { titulo: "Vagabond Vol. 1", tipo: "entrada", cantidad: 2, horas: 96, motivo: "Recepción de compra" },
-        { titulo: "Chainsaw Man Vol. 1", tipo: "entrada", cantidad: 2, horas: 72, motivo: "Ingreso desde bodega" },
-        { titulo: "El Principito", tipo: "entrada", cantidad: 2, horas: 60, motivo: "Devolución de lector" },
+        { titulo: "Vagabond Vol. 1", tipo: "entrada", cantidad: 1, horas: 96, motivo: "Recepción de compra" },
+        { titulo: "Chainsaw Man Vol. 1", tipo: "entrada", cantidad: 1, horas: 72, motivo: "Ingreso desde bodega" },
+        { titulo: "El Principito", tipo: "entrada", cantidad: 1, horas: 60, motivo: "Devolución de lector" },
         { titulo: "Rayuela", tipo: "entrada", cantidad: 2, horas: 30, motivo: "Ingreso desde bodega" },
-        { titulo: "My Hero Academia Vol. 1", tipo: "entrada", cantidad: 3, horas: 26, motivo: "Ingreso desde bodega" },
+        { titulo: "My Hero Academia Vol. 1", tipo: "entrada", cantidad: 1, horas: 26, motivo: "Ingreso desde bodega" },
         { titulo: "Dune", tipo: "salida", cantidad: 1, horas: 40, motivo: "Ejemplar vendido" },
         { titulo: "Vagabond Vol. 1", tipo: "salida", cantidad: 1, horas: 2, motivo: "Ejemplar reservado para venta" },
         { titulo: "Rayuela", tipo: "ajuste", cantidad: 1, horas: 18, motivo: "Inventario físico: un ejemplar menos" },
@@ -1352,6 +1683,14 @@ async function main() {
         { titulo: "My Hero Academia Vol. 1", tipo: "salida", cantidad: 1, horas: 164, motivo: "Ejemplar vendido" },
         { titulo: "Fullmetal Alchemist Vol. 1", tipo: "salida", cantidad: 1, horas: 204, motivo: "Ejemplar vendido" },
         { titulo: "Berserk", tipo: "salida", cantidad: 1, horas: 244, motivo: "Ejemplar vendido" },
+        // Pares entrada/salida de meses anteriores: el saldo por publicación
+        // queda igual, pero el reporte de 90 y 365 días muestra movimientos.
+        { titulo: "Saga Vol. 1", tipo: "salida", cantidad: 1, horas: 1200, motivo: "Ejemplar vendido" },
+        { titulo: "Saga Vol. 1", tipo: "entrada", cantidad: 1, horas: 1300, motivo: "Ingreso desde bodega" },
+        { titulo: "Dune", tipo: "salida", cantidad: 1, horas: 1600, motivo: "Ejemplar vendido" },
+        { titulo: "Dune", tipo: "entrada", cantidad: 1, horas: 1700, motivo: "Recepción de compra" },
+        { titulo: "1984", tipo: "salida", cantidad: 1, horas: 2100, motivo: "Ejemplar vendido" },
+        { titulo: "1984", tipo: "entrada", cantidad: 1, horas: 2200, motivo: "Devolución de lector" },
       ]
 
       const netoPorPublicacion = new Map<string, number>()
@@ -1563,6 +1902,10 @@ async function main() {
     .select({ total: sql<number>`count(*)::int` })
     .from(schema.stockMovements)
 
+  const [resumenEscaneos] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(schema.isbnScanEvents)
+
   console.log(
     "Seed OK:",
     demoUsers.length,
@@ -1582,6 +1925,8 @@ async function main() {
     resumenChats?.total ?? 0,
     ", movimientos de stock:",
     resumenMovimientos?.total ?? 0,
+    ", lecturas de ISBN:",
+    resumenEscaneos?.total ?? 0,
   )
 }
 
