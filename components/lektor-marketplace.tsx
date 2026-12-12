@@ -13,8 +13,13 @@ import { Sello } from "@/components/notificacion/sello"
 import { mensajeDeFallo } from "@/lib/avisos"
 import { esStaff, type Categoria, type Condicion, type Facetas, type OrdenUI, type Paginacion, type PerfilVendedorUI, type PublicacionListItem, type ReputacionUI, type ReviewUI, type SesionUsuario } from "@/lib/catalog"
 import { normalizarFila } from "@/components/marketplace/shared"
-import { api } from "@/components/marketplace/api"
-import { type Vista, type OrdenCatalogo } from "@/components/marketplace/types"
+import { api, ApiFailure } from "@/components/marketplace/api"
+import { type Vista, type OrdenCatalogo, type PestanaPerfil } from "@/components/marketplace/types"
+import {
+  borrarVistaGuardada,
+  guardarVista,
+  leerVistaGuardada,
+} from "@/components/marketplace/vista-guardada"
 import { CatalogView } from "@/components/marketplace/catalog-view"
 import { DetalleView } from "@/components/marketplace/detail-view"
 import { PublicarView } from "@/components/marketplace/sell-view"
@@ -40,10 +45,12 @@ export function LektorMarketplace({
   initialPublications,
   initialFacetas,
   initialPaginacion,
+  initialUser,
 }: {
   initialPublications: PublicacionListItem[]
   initialFacetas: Facetas
   initialPaginacion: Paginacion
+  initialUser: SesionUsuario | null
 }) {
   const { resolvedTheme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
@@ -53,8 +60,9 @@ export function LektorMarketplace({
   const navegacionRef = useRef(0)
   const solicitudCatalogoRef = useRef<AbortController | null>(null)
   const solicitudNavegacionRef = useRef<AbortController | null>(null)
-  const [pestanaInicialPerfil, setPestanaInicialPerfil] = useState<"publicaciones" | "compras">("publicaciones")
-  const [usuario, setUsuario] = useState<SesionUsuario | null>(null)
+  const [pestanaInicialPerfil, setPestanaInicialPerfil] = useState<PestanaPerfil>("publicaciones")
+  const pestanaPerfilRef = useRef<PestanaPerfil>("publicaciones")
+  const [usuario, setUsuario] = useState<SesionUsuario | null>(initialUser)
   const [authPrompt, setAuthPrompt] = useState<"sell" | "buy" | "contact" | null>(null)
   const [accionTrasAcceso, setAccionTrasAcceso] = useState<"sell" | "buy" | "contact" | null>(null)
   const [abrirContactoPendiente, setAbrirContactoPendiente] = useState(false)
@@ -119,14 +127,22 @@ export function LektorMarketplace({
 
   useEffect(() => setMounted(true), [])
 
-  const irAVista = (siguiente: Vista) => {
+  const irAVista = useCallback((siguiente: Vista) => {
     navegacionRef.current += 1
     solicitudNavegacionRef.current?.abort()
     solicitudNavegacionRef.current = null
     if (siguiente !== "catalog") solicitudCatalogoRef.current?.abort()
     vistaRef.current = siguiente
     setVista(siguiente)
-  }
+    if (siguiente === "catalog") guardarVista({ vista: "catalog" })
+    if (siguiente === "profile") guardarVista({ vista: "profile", pestana: pestanaPerfilRef.current })
+  }, [])
+
+  const abrirPerfil = useCallback((pestana: PestanaPerfil = "publicaciones") => {
+    pestanaPerfilRef.current = pestana
+    setPestanaInicialPerfil(pestana)
+    irAVista("profile")
+  }, [irAVista])
 
   useEffect(() => {
     const timer = setTimeout(() => setBusquedaAplicada(busqueda.trim()), 320)
@@ -203,77 +219,119 @@ export function LektorMarketplace({
   useEffect(() => {
     api<{ user: SesionUsuario }>("/api/auth/me")
       .then((data) => setUsuario(data.user))
-      .catch(() => setUsuario(null))
+      .catch((error) => {
+        // Solo un 401 cierra la sesión. Un fallo de red o del servidor justo al
+        // refrescar no debe borrar a la persona que ya teníamos identificada.
+        if (error instanceof ApiFailure && error.reason === "no-session") setUsuario(null)
+      })
   }, [])
 
-  const abrirDetalle = async (id: string) => {
-    const solicitud = ++navegacionRef.current
-    solicitudNavegacionRef.current?.abort()
-    solicitudCatalogoRef.current?.abort()
-    const controller = new AbortController()
-    solicitudNavegacionRef.current = controller
-    vistaRef.current = "detail"
-    setVista("detail")
-    setDetalle(null)
-    setDetalleSolicitadoId(id)
-    setDetalleFallido(false)
-    setValoraciones({ reviews: [], reputacion: REPUTACION_VACIA, puedeValorar: false })
-    try {
-      const [data, datosReviews] = await Promise.all([
-        api<{
-          publication: PublicacionListItem
-          vendedor: { nombre: string; comuna?: string | null } | null
-        }>(`/api/publications/${id}`, { signal: controller.signal }),
-        api<DatosValoraciones>(`/api/publications/${id}/reviews`, { signal: controller.signal }),
-      ])
-      if (solicitud !== navegacionRef.current || controller.signal.aborted) return
-      const publication = normalizarFila(data.publication as unknown as Record<string, unknown>)
-      setDetalle({
-        ...publication,
-        vendedorNombre: data.vendedor?.nombre ?? "Vendedor",
-        vendedorComuna: data.vendedor?.comuna ?? null,
-      })
-      setValoraciones({ ...datosReviews, puedeValorar: datosReviews.puedeValorar === true })
-    } catch (error) {
-      if (solicitud !== navegacionRef.current || controller.signal.aborted) return
-      setDetalleFallido(true)
-      avisar.falla({
-        titulo: "Esta publicación ya no está disponible",
-        descripcion: mensajeDeFallo(error, "Puede que otro lector la haya reservado."),
-        accion: { etiqueta: "Reintentar", alPulsar: () => void abrirDetalle(id) },
-      })
+  const abrirDetalle = useCallback((id: string) => {
+    const cargar = async () => {
+      const solicitud = ++navegacionRef.current
+      solicitudNavegacionRef.current?.abort()
+      solicitudCatalogoRef.current?.abort()
+      const controller = new AbortController()
+      solicitudNavegacionRef.current = controller
+      vistaRef.current = "detail"
+      setVista("detail")
+      guardarVista({ vista: "detail", detalleId: id })
+      setDetalle(null)
+      setDetalleSolicitadoId(id)
+      setDetalleFallido(false)
+      setValoraciones({ reviews: [], reputacion: REPUTACION_VACIA, puedeValorar: false })
+      try {
+        const [data, datosReviews] = await Promise.all([
+          api<{
+            publication: PublicacionListItem
+            vendedor: { nombre: string; comuna?: string | null } | null
+          }>(`/api/publications/${id}`, { signal: controller.signal }),
+          api<DatosValoraciones>(`/api/publications/${id}/reviews`, { signal: controller.signal }),
+        ])
+        if (solicitud !== navegacionRef.current || controller.signal.aborted) return
+        const publication = normalizarFila(data.publication as unknown as Record<string, unknown>)
+        setDetalle({
+          ...publication,
+          vendedorNombre: data.vendedor?.nombre ?? "Vendedor",
+          vendedorComuna: data.vendedor?.comuna ?? null,
+        })
+        setValoraciones({ ...datosReviews, puedeValorar: datosReviews.puedeValorar === true })
+      } catch (error) {
+        if (solicitud !== navegacionRef.current || controller.signal.aborted) return
+        setDetalleFallido(true)
+        avisar.falla({
+          titulo: "Esta publicación ya no está disponible",
+          descripcion: mensajeDeFallo(error, "Puede que otro lector la haya reservado."),
+          accion: { etiqueta: "Reintentar", alPulsar: () => void cargar() },
+        })
+      }
     }
-  }
+    return cargar()
+  }, [])
 
-  const abrirVendedor = async (vendedorId: string) => {
-    const solicitud = ++navegacionRef.current
-    solicitudNavegacionRef.current?.abort()
-    solicitudCatalogoRef.current?.abort()
-    const controller = new AbortController()
-    solicitudNavegacionRef.current = controller
-    vistaRef.current = "seller"
-    setVista("seller")
-    setVendedorPerfil(null)
-    setVendedorSolicitadoId(vendedorId)
-    setCargandoVendedor(true)
-    setVendedorFallido(false)
-    try {
-      const perfil = await api<PerfilVendedorUI>(`/api/sellers/${vendedorId}`, { signal: controller.signal })
-      if (solicitud !== navegacionRef.current || controller.signal.aborted) return
-      setVendedorPerfil(perfil)
-      window.scrollTo({ top: 0, behavior: "smooth" })
-    } catch (error) {
-      if (solicitud !== navegacionRef.current || controller.signal.aborted) return
-      setVendedorFallido(true)
-      avisar.falla({
-        titulo: "Este vendedor no está disponible",
-        descripcion: mensajeDeFallo(error, "Puede que haya cerrado su cuenta."),
-        accion: { etiqueta: "Reintentar", alPulsar: () => void abrirVendedor(vendedorId) },
-      })
-    } finally {
-      if (solicitud === navegacionRef.current) setCargandoVendedor(false)
+  const abrirVendedor = useCallback((vendedorId: string) => {
+    const cargar = async () => {
+      const solicitud = ++navegacionRef.current
+      solicitudNavegacionRef.current?.abort()
+      solicitudCatalogoRef.current?.abort()
+      const controller = new AbortController()
+      solicitudNavegacionRef.current = controller
+      vistaRef.current = "seller"
+      setVista("seller")
+      guardarVista({ vista: "seller", vendedorId })
+      setVendedorPerfil(null)
+      setVendedorSolicitadoId(vendedorId)
+      setCargandoVendedor(true)
+      setVendedorFallido(false)
+      try {
+        const perfil = await api<PerfilVendedorUI>(`/api/sellers/${vendedorId}`, { signal: controller.signal })
+        if (solicitud !== navegacionRef.current || controller.signal.aborted) return
+        setVendedorPerfil(perfil)
+        window.scrollTo({ top: 0, behavior: "smooth" })
+      } catch (error) {
+        if (solicitud !== navegacionRef.current || controller.signal.aborted) return
+        setVendedorFallido(true)
+        avisar.falla({
+          titulo: "Este vendedor no está disponible",
+          descripcion: mensajeDeFallo(error, "Puede que haya cerrado su cuenta."),
+          accion: { etiqueta: "Reintentar", alPulsar: () => void cargar() },
+        })
+      } finally {
+        if (solicitud === navegacionRef.current) setCargandoVendedor(false)
+      }
     }
-  }
+    return cargar()
+  }, [])
+
+  const restauracionRef = useRef(false)
+
+  /**
+   * Al montar, retoma la vista que dejó esta misma pestaña antes del F5. El perfil
+   * solo se restaura si hay sesión; las vistas que dependen de un formulario a
+   * medio llenar (publicar, pago) se dejan ir al catálogo a propósito.
+   */
+  useEffect(() => {
+    if (restauracionRef.current) return
+    const guardada = leerVistaGuardada()
+    if (!guardada || guardada.vista === "catalog") {
+      restauracionRef.current = true
+      return
+    }
+    if (guardada.vista === "profile") {
+      restauracionRef.current = true
+      if (!usuario) {
+        borrarVistaGuardada()
+        return
+      }
+      pestanaPerfilRef.current = guardada.pestana
+      setPestanaInicialPerfil(guardada.pestana)
+      irAVista("profile")
+      return
+    }
+    restauracionRef.current = true
+    if (guardada.vista === "detail") void abrirDetalle(guardada.detalleId)
+    else void abrirVendedor(guardada.vendedorId)
+  }, [usuario, irAVista, abrirDetalle, abrirVendedor])
 
   /**
    * Tras valorar o responder llegan la lista y el promedio ya recalculados. Se
@@ -299,6 +357,7 @@ export function LektorMarketplace({
   const cerrarSesion = async () => {
     await api("/api/auth/logout", { method: "POST" }).catch(() => undefined)
     setUsuario(null)
+    borrarVistaGuardada()
     irAVista("catalog")
     avisar.ok({
       titulo: "Sesión cerrada",
@@ -409,10 +468,7 @@ export function LektorMarketplace({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuGroup>
-                    <DropdownMenuItem onSelect={() => {
-                      setPestanaInicialPerfil("publicaciones")
-                      irAVista("profile")
-                    }}>
+                    <DropdownMenuItem onSelect={() => abrirPerfil()}>
                       <UserCircle /> Ver mi perfil
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
@@ -428,6 +484,7 @@ export function LektorMarketplace({
                variant="ghost"
                className="size-10 rounded-full p-0 text-muted-foreground hover:text-foreground md:h-9 md:w-auto md:px-3"
               onClick={() => {
+                pestanaPerfilRef.current = "publicaciones"
                 setPestanaInicialPerfil("publicaciones")
                 irAVista(usuario ? "profile" : "auth")
               }}
@@ -578,10 +635,7 @@ export function LektorMarketplace({
               irAVista("checkout")
             }}
             ordenConfirmada={ordenCreada}
-            onVerPerfil={() => {
-              setPestanaInicialPerfil("compras")
-              irAVista("profile")
-            }}
+            onVerPerfil={() => abrirPerfil("compras")}
           />
         )}
 
@@ -606,8 +660,7 @@ export function LektorMarketplace({
                 irAVista("sell")
                 return
               }
-              setPestanaInicialPerfil("publicaciones")
-              irAVista("profile")
+              abrirPerfil()
             }}
             onVolver={() => irAVista("catalog")}
           />
@@ -618,6 +671,10 @@ export function LektorMarketplace({
             key={pestanaInicialPerfil}
             usuario={usuario}
             pestanaInicial={pestanaInicialPerfil}
+            onPestanaChange={(pestana) => {
+              pestanaPerfilRef.current = pestana
+              guardarVista({ vista: "profile", pestana })
+            }}
             onActualizarUsuario={setUsuario}
             onCerrarSesion={cerrarSesion}
             onVolver={() => irAVista("catalog")}

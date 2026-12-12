@@ -17,6 +17,7 @@ import { cuerpoDeStock, esStaff, stockEdicionSchema, type ConversacionUI, type E
 import { ESTADO_ORDEN_LABEL, ESTADO_PUBLICACION_LABEL, formatCLP, formatDate, formatDateTime } from "@/lib/format"
 import { normalizarFila } from "@/components/marketplace/shared"
 import { api } from "@/components/marketplace/api"
+import type { PestanaPerfil } from "@/components/marketplace/types"
 import { Portada } from "@/components/marketplace/hero"
 import { TarjetaOrden } from "@/components/marketplace/order-card"
 import { BarrasEstrellas, Estrellas, ResumenEstrellas } from "@/components/marketplace/valoraciones"
@@ -26,6 +27,7 @@ import { DialogoEditarPerfil } from "@/components/marketplace/dialogo-editar-per
 export function PerfilView({
   usuario,
   pestanaInicial = "publicaciones",
+  onPestanaChange,
   onActualizarUsuario,
   onCerrarSesion,
   onVolver,
@@ -33,16 +35,20 @@ export function PerfilView({
   onAbrirPublicacion,
 }: {
   usuario: SesionUsuario
-  pestanaInicial?: "publicaciones" | "compras"
+  pestanaInicial?: PestanaPerfil
+  onPestanaChange?: (pestana: PestanaPerfil) => void
   onActualizarUsuario: (user: SesionUsuario) => void
   onCerrarSesion: () => void
   onVolver: () => void
   onNuevaPublicacion: () => void
   onAbrirPublicacion: (id: string) => void
 }) {
-  const [pestana, setPestana] = useState<
-    "publicaciones" | "ventas" | "compras" | "notificaciones" | "resenas" | "mensajes"
-  >(pestanaInicial)
+  const [pestana, setPestana] = useState<PestanaPerfil>(pestanaInicial)
+
+  const cambiarPestana = (siguiente: PestanaPerfil) => {
+    setPestana(siguiente)
+    onPestanaChange?.(siguiente)
+  }
   const [perfil, setPerfil] = useState<PerfilUI | null>(null)
   const [misPublicaciones, setMisPublicaciones] = useState<PublicacionListItem[]>([])
   const [ventas, setVentas] = useState<OrdenUI[]>([])
@@ -344,7 +350,7 @@ export function PerfilView({
                   variant="ghost"
                   className={`h-auto min-h-14 min-w-0 flex-col gap-1 rounded-none border-b-2 px-2 py-2 hover:bg-transparent sm:min-h-11 sm:flex-row ${pestana === clave ? "border-oro text-oro" : "border-transparent text-muted-foreground"}`}
                   aria-current={pestana === clave ? "page" : undefined}
-                  onClick={() => setPestana(clave)}
+                  onClick={() => cambiarPestana(clave)}
                 >
                   <span className="text-xs sm:text-sm">{etiqueta}</span>
                   <span className="text-xs tabular-nums opacity-70">
