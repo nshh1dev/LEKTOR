@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import {
-  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   Boxes,
@@ -36,7 +35,6 @@ type PanelResumen = {
   kpis: {
     publicaciones: number
     unidades: number
-    agotadas: number
     ordenes: number
     ordenesHoy: number
     recibidas: number
@@ -70,13 +68,6 @@ type PanelResumen = {
     fechaCreacion: string
     titulo: string
     usuario: string
-  }[]
-  alertasStock: {
-    id: string
-    titulo: string
-    stock: number
-    estado: EstadoPublicacion
-    vendedor: string
   }[]
   reservaHoras: number
 }
@@ -122,17 +113,10 @@ export function DashboardView() {
         </Aviso>
       )}
 
-      {kpis && kpis.agotadas > 0 && (
-        <Aviso tono="falla" titulo="Agotadas">
-          {kpis.agotadas} publicación{kpis.agotadas > 1 ? "es" : ""} sin ejemplares disponibles.
-        </Aviso>
-      )}
-
       {data && kpis && (
         <Tabs value={tab} onValueChange={setTab} className="space-y-4">
           <TabsList>
             <TabsTrigger value="resumen">Resumen</TabsTrigger>
-            <TabsTrigger value="alertas">Alertas</TabsTrigger>
             <TabsTrigger value="actividad">Actividad</TabsTrigger>
           </TabsList>
 
@@ -266,46 +250,6 @@ export function DashboardView() {
                 </CardContent>
               </Card>
             </div>
-          </TabsContent>
-
-          <TabsContent value="alertas" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-destructive" />
-                  Publicaciones agotadas o bajo mínimo
-                </CardTitle>
-                <CardDescription>Reabastecer o pausar la publicación para evitar quiebres</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {data.alertasStock.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-muted-foreground">No hay publicaciones en estado crítico</p>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead scope="col">Publicación</TableHead>
-                        <TableHead scope="col">Vendedor</TableHead>
-                        <TableHead scope="col" className="text-right">Stock</TableHead>
-                        <TableHead scope="col">Estado</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {data.alertasStock.map((fila) => (
-                        <TableRow key={fila.id}>
-                          <TableCell className="font-medium">{fila.titulo}</TableCell>
-                          <TableCell className="text-muted-foreground">{fila.vendedor}</TableCell>
-                          <TableCell className="text-right font-mono">{fila.stock}</TableCell>
-                          <TableCell>
-                            <Badge variant="destructive">Sin stock</Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
           </TabsContent>
 
           <TabsContent value="actividad" className="space-y-4">
